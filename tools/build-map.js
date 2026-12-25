@@ -31,8 +31,8 @@ const invert = ({ steps }, v, sign) => {
 const lonAxis = cumulative(LON);
 const latAxis = cumulative(LAT);
 
-const H = 340;
-const W = Math.round(H * 1.78);
+let H = 340;
+let W = Math.round(H * 1.78);
 const PAD = 5;
 const toLon = (cx) => invert(lonAxis, ((cx - PAD) / (W - 2 * PAD)) * lonAxis.total, 1);
 const toLat = (cy) => invert(latAxis, ((cy - PAD) / (H - 2 * PAD)) * latAxis.total, -1);
@@ -153,28 +153,126 @@ for (let cy = PAD; cy < H - PAD; cy++) {
   }
 }
 
-// Small island lands and the thin Central American strip would be too fiddly to
-// see or tap at true size, so grow them into the sea.
-const GROW = { japan: 5, indonesia: 3, newguinea: 3, britain: 2, iceland: 7, madagascar: 4, centralam: 3, siam: 1 };
-for (let pass = 0; pass < 7; pass++) {
+// --- Even out sizes ---------------------------------------------------------
+// A cartogram: every land pushes or pulls the map around it until it is close to
+// the size we want, so small lands are easy to tap and still in the right place.
+// (Dougenik, Chrisman and Niemeyer, 1985.)
+const OUT = { w: 620, h: 390, pad: 7 };
+const EVEN = 0.72; // 0 keeps true sizes, 1 makes every land equal
+{
+  const V = W + 1;
+  const px = new Float64Array(V * (H + 1));
+  const py = new Float64Array(V * (H + 1));
+  for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) [px[y * V + x], py[y * V + x]] = [x, y];
+  const cells = LANDS.map(() => []);
+  grid.forEach((l, i) => l >= 0 && cells[l].push(i));
+  const measure = () =>
+    cells.map((list) => {
+      let [area, cx, cy] = [0, 0, 0];
+      for (const c of list) {
+        const a = Math.floor(c / W) * V + (c % W);
+        const [b, d, e] = [a + 1, a + V + 1, a + V];
+        const q = Math.abs((px[d] - px[a]) * (py[e] - py[b]) - (px[e] - px[b]) * (py[d] - py[a])) / 2;
+        area += q;
+        cx += (q * (px[a] + px[d])) / 2;
+        cy += (q * (py[a] + py[d])) / 2;
+      }
+      return { area, x: cx / area, y: cy / area };
+    });
+  const first = measure();
+  const mean = first.reduce((n, m) => n + m.area, 0) / LANDS.length;
+  const want = first.map((m) => 1.25 * mean ** EVEN * m.area ** (1 - EVEN));
+  for (let round = 0; round < 40; round++) {
+    const now = measure();
+    const err = now.reduce((n, m, i) => n + Math.max(m.area, want[i]) / Math.min(m.area, want[i]), 0) / LANDS.length;
+    const push = now.map((m, i) => ({ ...m, r: Math.sqrt(m.area / Math.PI), mass: Math.sqrt(want[i] / Math.PI) - Math.sqrt(m.area / Math.PI) }));
+    for (let v = 0; v < px.length; v++) {
+      let [dx, dy] = [0, 0];
+      for (const { x, y, r, mass } of push) {
+        const d = Math.hypot(px[v] - x, py[v] - y) || 1e-6;
+        const f = d > r ? (mass * r) / d : mass * (d / r) ** 2 * (4 - (3 * d) / r);
+        dx += (f * (px[v] - x)) / d;
+        dy += (f * (py[v] - y)) / d;
+      }
+      px[v] += (dx * 0.6) / err;
+      py[v] += (dy * 0.6) / err;
+    }
+  }
+  // Fit the land to the new board and paint it.
+  let [l, t, rt, b] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const list of cells)
+    for (const c of list) {
+      const a = Math.floor(c / W) * V + (c % W);
+      [l, rt, t, b] = [Math.min(l, px[a]), Math.max(rt, px[a]), Math.min(t, py[a]), Math.max(b, py[a])];
+    }
+  const fx = (v) => OUT.pad + ((px[v] - l) / (rt - l)) * (OUT.w - 2 * OUT.pad);
+  const fy = (v) => OUT.pad + ((py[v] - t) / (b - t)) * (OUT.h - 2 * OUT.pad);
+  const next = new Int8Array(OUT.w * OUT.h).fill(-1);
+  cells.forEach((list, land) => {
+    for (const c of list) {
+      const a = Math.floor(c / W) * V + (c % W);
+      const quad = [a, a + 1, a + V + 1, a + V].map((v) => [fx(v), fy(v)]);
+      const xs = quad.map((q) => q[0]);
+      const ys = quad.map((q) => q[1]);
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(OUT.h - 1, Math.max(...ys)); y++)
+        for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(OUT.w - 1, Math.max(...xs)); x++)
+          if (inside([quad], x + 0.5, y + 0.5)) next[y * OUT.w + x] = land;
+    }
+  });
+  [grid, W, H] = [next, OUT.w, OUT.h];
+}
+
+// Island lands never fuse with a coast: cut a strait first where they come close.
+const ISLES = new Set(['britain', 'iceland', 'japan', 'madagascar', 'greenland'].map((id) => ids.indexOf(id)));
+{
+  const cut = grid.slice();
+  for (let i = 0; i < grid.length; i++) {
+    if (!ISLES.has(grid[i])) continue;
+    const [x, y] = [i % W, Math.floor(i / W)];
+    for (let dy = -5; dy <= 5; dy++)
+      for (let dx = -5; dx <= 5; dx++) {
+        if (dx * dx + dy * dy > 25 || x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
+        const n = grid[(y + dy) * W + x + dx];
+        if (n >= 0 && n !== grid[i]) cut[i] = -1;
+      }
+  }
+  grid = cut;
+}
+const joined = new Set();
+for (let i = 0; i < grid.length - W; i++)
+  for (const n of [grid[i + 1], grid[i + W]]) if (n >= 0 && grid[i] >= 0 && n !== grid[i]) joined.add(`${n},${grid[i]}`).add(`${grid[i]},${n}`);
+const border = (a, b) => joined.has(`${a},${b}`);
+
+// Fatten every coast into the sea, thin and island lands most, leaving straits.
+const GROW = { japan: 9, indonesia: 7, newguinea: 7, britain: 6, iceland: 8, madagascar: 8, centralam: 8, siam: 6, scandinavia: 5 };
+const GROW_ALL = 3;
+const STRAIT = 6;
+for (let pass = 0; pass < 9; pass++) {
   const next = grid.slice();
-  for (let i = W; i < grid.length - W; i++) {
-    if (grid[i] !== -1) continue;
-    const ns = [1, -1, W, -W].map((d) => grid[i + d]);
-    const grower = ns.find((n) => n >= 0 && (GROW[ids[n]] ?? 0) > pass);
-    // Keep a strait open between a growing land and anything else.
-    const crowded = [-3, -2, 2, 3].some((k) => [grid[i + k], grid[i + k * W]].some((n) => n >= 0 && n !== grower));
-    if (grower !== undefined && !crowded) next[i] = grower;
+  for (let i = 0; i < grid.length; i++) {
+    const [x, y] = [i % W, Math.floor(i / W)];
+    if (grid[i] !== -1 || x < 4 || y < 4 || x >= W - 4 || y >= H - 4) continue;
+    const grower = [1, -1, W, -W].map((d) => grid[i + d]).find((n) => n >= 0 && (GROW[ids[n]] ?? GROW_ALL) > pass);
+    if (grower === undefined) continue;
+    let crowded = false;
+    for (let dy = -STRAIT; dy <= STRAIT && !crowded; dy++)
+      for (let dx = -STRAIT; dx <= STRAIT && !crowded; dx++) {
+        if (dx * dx + dy * dy > STRAIT * STRAIT || x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
+        const n = grid[(y + dy) * W + x + dx];
+        // Lands that already share a border may close the notch between them.
+        crowded = n >= 0 && n !== grower && !border(n, grower);
+      }
+    if (!crowded) next[i] = grower;
   }
   grid = next;
 }
 
 // --- Clean up: soften coastlines, then drop specks ---------------------------
 const near = [];
-for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x * x + y * y <= 5) near.push(y * W + x);
-for (let pass = 0; pass < 3; pass++) {
+for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y <= 10) near.push(y * W + x);
+for (let pass = 0; pass < 8; pass++) {
   const next = grid.slice();
-  for (let i = 2 * W + 2; i < grid.length - 2 * W - 2; i++) {
+  for (let i = 3 * W + 3; i < grid.length - 3 * W - 3; i++) {
     const votes = new Map();
     for (const d of near) votes.set(grid[i + d], (votes.get(grid[i + d]) ?? 0) + 1);
     let best = grid[i];
@@ -184,7 +282,7 @@ for (let pass = 0; pass < 3; pass++) {
   grid = next;
 }
 const seen = new Uint8Array(W * H);
-const MIN_AREA = 45;
+const MIN_AREA = 260;
 for (let s = 0; s < grid.length; s++) {
   if (seen[s]) continue;
   const comp = [s];
@@ -202,6 +300,16 @@ for (let s = 0; s < grid.length; s++) {
     const into = [...around].sort((a, b) => b[1] - a[1])[0][0];
     for (const c of comp) grid[c] = into;
   }
+}
+
+// The Northwest Territory and Quebec are not neighbours: run Ontario up to the bay between them.
+{
+  const [nwt, quebec, ontario] = ['nwt', 'quebec', 'ontario'].map((id) => ids.indexOf(id));
+  const next = grid.slice();
+  for (let i = 0; i < grid.length; i++)
+    if (grid[i] === nwt)
+      for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) if (dx * dx + dy * dy <= 81 && grid[i + dy * W + dx] === quebec) next[i + dy * W + dx] = ontario;
+  grid = next;
 }
 
 // --- Trace shared borders so neighbouring lands fit exactly -------------------
@@ -225,7 +333,7 @@ function smooth(pts, closed) {
   let p = pts;
   const n = p.length;
   if (n < 4) return p;
-  for (let pass = 0; pass < 6; pass++)
+  for (let pass = 0; pass < 14; pass++)
     p = p.map((q, i) => {
       if (!closed && (i === 0 || i === n - 1)) return q;
       const a = p[(i - 1 + n) % n];
@@ -305,7 +413,7 @@ function centre(land) {
     for (let x = 0; x < W; x++) {
       if (at(x, y) !== land) continue;
       let r = 1;
-      grow: for (; r < 40; r++)
+      grow: for (; r < 60; r++)
         for (let a = 0; a < 16; a++) {
           const t = (a * Math.PI) / 8;
           if (at(Math.round(x + r * Math.cos(t)), Math.round(y + r * Math.sin(t))) !== land) break grow;
@@ -330,7 +438,7 @@ LANDS.forEach((l, i) => {
   for (const n of NEIGHBOURS[i]) if (i < n && !touching[i].has(n)) lanes.push([i, n]);
 });
 console.log('lanes:', lanes.map(([a, b]) => `${ids[a]}-${ids[b]}`).join(' '));
-console.log('tightest badges:', lands.map((l, i) => [ids[i], l.at[2]]).sort((a, b) => a[1] - b[1]).slice(0, 10).join(' '));
+console.log('tightest badges:', lands.map((l, i) => [ids[i], l.at[2]]).sort((a, b) => a[1] - b[1]).slice(0, 14).join(' '));
 
 writeFileSync(
   new URL('../src/map-data.js', import.meta.url),

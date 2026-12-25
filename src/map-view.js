@@ -13,7 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
-const LABEL_AT = { na: [186, 118], sa: [212, 284], eu: [207, 66], af: [260, 244], as: [432, 222], au: [462, 296] };
+const LABEL_AT = { na: [199, 165], sa: [246, 312], eu: [205, 106], af: [428, 252], as: [572, 210], au: [464, 335] };
 
 const node = (tag, attrs = {}, parent) => {
   const el = document.createElementNS(NS, tag);
@@ -69,12 +69,14 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const fxLayer = node('g', {}, svg);
 
   let tappable = new Set();
+  let exact = false;
 
-  function render(g, { can = new Set(), tap = can, from = null, to = null, focus = false } = {}) {
+  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, focus = false } = {}) {
     tappable = tap;
+    exact = strict;
     svg.classList.toggle('focus', focus);
     for (let t = 0; t < LANDS.length; t++) {
-      const state = `${can.has(t) ? ' can' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
+      const state = `${can.has(t) ? ' can' : ''}${risky.has(t) ? ' risky' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
       const owner = g.owner[t];
       const el = lands[t];
       el.setAttribute('class', 'land' + state);
@@ -113,9 +115,9 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     const draw = (dx) => {
       const len = Math.hypot(q.x - p.x, q.y - p.y);
       const [ux, uy] = [(q.x - p.x) / len, (q.y - p.y) / len];
-      const [x1, y1] = [p.x + dx + ux * 11, p.y + uy * 11];
-      const [x2, y2] = [q.x + dx - ux * 17, q.y - uy * 17];
-      if (len > 32) {
+      const [x1, y1] = [p.x + dx + ux * 14, p.y + uy * 14];
+      const [x2, y2] = [q.x + dx - ux * 21, q.y - uy * 21];
+      if (len > 40) {
         node('path', { class: 'arrow under', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
         node('path', { class: 'arrow', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
       }
@@ -128,7 +130,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
 
   function loss(t, n) {
     if (!n) return;
-    const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 12 }, fxLayer);
+    const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 16 }, fxLayer);
     el.textContent = `−${n}`;
     setTimeout(() => el.remove(), 1000);
   }
@@ -149,7 +151,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     view.y = keep(y, h, VIEW.h);
     svg.setAttribute('viewBox', `${view.x - w / 2} ${view.y - h / 2} ${w} ${h}`);
     // Tokens grow slower than the land, so more of each land shows close up.
-    svg.style.setProperty('--token', view.k ** -0.45);
+    svg.style.setProperty('--token', 1.3 * view.k ** -0.45);
     if (zoomed !== view.k > 1.05) onZoom((zoomed = !zoomed));
   }
   function glideTo(k, x, y) {
@@ -204,6 +206,8 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       return t === undefined ? null : +t;
     };
     const direct = probe(clientX, clientY);
+    // When a tap commits at once, only taps in the sea may snap.
+    if (exact && direct !== null) return direct;
     for (const r of SNAP)
       for (let i = 0; i < (r ? 12 : 1); i++) {
         const t = probe(clientX + r * Math.cos((i * Math.PI) / 6), clientY + r * Math.sin((i * Math.PI) / 6));

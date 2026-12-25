@@ -14,7 +14,7 @@ No build step. GitHub Pages works as is.
 - 42 lands, 2 to 6 players, lands dealt at random, starting armies spread for you.
 - Each turn: place armies, attack, one move along linked lands.
 - Armies per turn: lands ÷ 3 (minimum 3) plus continent bonuses.
-- 3 v 2 dice, defender wins ties. Blitz rolls until the land falls or you have one army left.
+- 3 v 2 dice, defender wins ties. Blitz rolls until the land falls or you have one army left. One-tap attack does this from your biggest army next door, then moves in.
 - Take a land to earn one card. Sets pay 4, 6, 8, 10, 12, 15, then +5 each. +2 armies if a card shows your land.
 - Win by holding 28 lands (quick) or all 42.
 
