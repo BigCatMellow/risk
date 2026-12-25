@@ -3,6 +3,7 @@ import { LANDS, NEIGHBOURS } from './world.js';
 import * as E from './engine.js';
 import { aiStep } from './ai.js';
 import { createMap, PIECES } from './map-view.js';
+import { refreshIfStale } from './fresh.js';
 
 const $ = (id) => document.getElementById(id);
 const ME = 0;
@@ -465,3 +466,6 @@ if (saved?.v === 1) {
   store.set(SAVE, null);
   showSetup(false);
 }
+
+// The save is already on disk, so a reload here loses nothing.
+addEventListener('load', refreshIfStale);

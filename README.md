@@ -29,6 +29,7 @@ The game saves after every move and resumes when reopened.
 | `src/ai.js` | Computer players, using the same moves as you |
 | `src/map-view.js` | Draws the map, reads taps |
 | `src/main.js` | Turn flow, side rail, menus |
+| `src/fresh.js` | Picks up new releases on phones that kept old files |
 | `src/map-data.js` | Generated shapes (`npm run build:map`) |
 
 `npm test` checks the rules. `npm run simulate` plays computer-only games to check balance and length.
