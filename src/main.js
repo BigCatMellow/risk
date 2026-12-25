@@ -23,10 +23,16 @@ let fast = false;
 let watching = false;
 const freshUi = () => ({ from: null, to: null, n: 0, last: null, dice: null, note: '' });
 
-const map = createMap($('map'), { onPress: press, onHold: hold });
+const map = createMap($('map'), { onPress: press, onHold: hold, onZoom });
 const name = (t) => LANDS[t].name;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const myTurn = () => g.turn === ME && g.phase !== 'over' && g.players[ME].alive;
+
+function onZoom(close) {
+  $('stage').classList.toggle('close', close);
+  const b = document.querySelector('[data-act=zoom]');
+  if (b) b.outerHTML = zoomButton();
+}
 
 // --- What can be tapped right now ----------------------------------------------
 function choices() {
@@ -35,14 +41,18 @@ function choices() {
   if (g.phase === 'reinforce') return { can: new Set(g.pool ? mine : []), from: ui.last };
   if (g.phase === 'attack') {
     const { from, to } = ui;
-    if (from === null) return { can: new Set(mine.filter((t) => E.canAttackFrom(g, t))) };
-    return { can: new Set(E.enemiesNear(g, from)), from, to, focus: true };
+    const ready = mine.filter((t) => E.canAttackFrom(g, t));
+    // Any attacker or reachable enemy answers a tap, so near misses land well.
+    const tap = new Set(ready.flatMap((t) => [t, ...E.enemiesNear(g, t)]));
+    if (from === null) return { can: new Set(ready), tap };
+    return { can: new Set(E.enemiesNear(g, from)), tap, from, to, focus: true };
   }
   if (g.phase === 'occupy') return { can: new Set(), from: g.occupy.from, to: g.occupy.to, focus: true };
   if (g.phase === 'fortify') {
     const { from, to } = ui;
     if (from === null) return { can: new Set(mine.filter((t) => g.armies[t] > 1 && E.connected(g, t).size)) };
-    return { can: E.connected(g, from), from, to, focus: true };
+    const can = E.connected(g, from);
+    return { can, tap: new Set([from, ...can]), from, to, focus: true };
   }
   return { can: new Set() };
 }
@@ -57,6 +67,12 @@ function press(t) {
   } else if (g.phase === 'attack') pressAttack(t);
   else if (g.phase === 'fortify') pressFortify(t);
   update();
+  showReach();
+}
+
+/** Close up, keep the chosen land and everywhere it can go in sight. */
+function showReach() {
+  if (g.phase === 'attack' && ui.from !== null) map.reveal([ui.from, ...(ui.to === null ? E.enemiesNear(g, ui.from) : [ui.to])]);
 }
 
 function hold(t) {
@@ -140,6 +156,12 @@ const actions = {
   fortify() { E.fortify(g, ui.from, ui.to, ui.n); passOn(); },
   end() { E.endTurn(g); passOn(); },
   skip() { fast = true; },
+  zoom() {
+    if (map.isZoomed()) return map.wholeMap();
+    // Zoom to what you are doing, or else to your strongest front.
+    const front = E.landsOf(g, ME).filter((t) => E.enemiesNear(g, t).length).sort((a, b) => g.armies[b] - g.armies[a])[0];
+    map.zoomTo(ui.from ?? ui.last ?? front);
+  },
   menu: showMenu,
 };
 
@@ -165,6 +187,7 @@ $('stage').addEventListener('click', (e) => {
   if (!b || b.disabled || performance.now() < readyAt) return;
   const before = g.phase;
   actions[b.dataset.act]();
+  if (b.dataset.act === 'occupy') showReach();
   if (g.phase !== before) readyAt = performance.now() + 350;
   update();
 });
@@ -182,6 +205,7 @@ async function playOthers() {
   const mine = ++run;
   const held = new Set(E.landsOf(g, ME));
   fast = false;
+  map.wholeMap(); // rivals can strike anywhere
   while (g.phase !== 'over' && !(g.turn === ME && g.players[ME].alive)) {
     await wait(fast ? 0 : 60);
     while (!$('sheet').hidden && mine === run) await wait(120); // paused by a menu
@@ -213,6 +237,7 @@ async function playOthers() {
 
 // --- Drawing -----------------------------------------------------------------------------
 const btn = (act, label, kind = '', off = false) => `<button class="btn ${kind}" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
+const zoomButton = () => `<button class="icon" data-act="zoom" aria-label="${map.isZoomed() ? 'Show whole map' : 'Zoom in'}"><svg viewBox="0 0 22 22"><circle cx="9" cy="9" r="7.5"/><path d="M14.5 14.5 21 21M5.5 9H12.5${map.isZoomed() ? '' : 'M9 5.5V12.5'}"/></svg></button>`;
 const note = () => (ui.note ? `<p>${ui.note}</p>` : '');
 
 function diceView(r) {
@@ -286,7 +311,7 @@ function update() {
   const focused = rail.contains(document.activeElement) && document.activeElement.dataset.act;
   rail.style.setProperty('--c', `var(--p${g.turn})`);
   rail.innerHTML = `<div class="top"><span class="who">${g.turn === ME ? 'Your turn' : g.players[g.turn].name}</span>
-    <button class="menu" data-act="menu" aria-label="Menu"><svg viewBox="0 0 22 18"><path d="M1 2H21M1 9H21M1 16H21"/></svg></button></div>
+    ${myTurn() ? zoomButton() : ''}<button class="icon" data-act="menu" aria-label="Menu"><svg viewBox="0 0 22 22"><path d="M1 4H21M1 11H21M1 18H21"/></svg></button></div>
     <ol class="steps">${['Place', 'Attack', 'Move'].map((s, i) => `<li${i === step ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>${railBody()}`;
   if (focused) (rail.querySelector(`[data-act="${focused}"]:not(:disabled)`) ?? rail.querySelector('.go'))?.focus();
 
@@ -368,6 +393,7 @@ function showMenu() {
     `<h1 id="sheet-title">Paused</h1>
     <ul>
       <li>Own ${g.goal === E.N ? 'every land' : `${g.goal} lands`} to win.</li>
+      <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
       <li><strong>Attack:</strong> highest dice win, ties go to the defender. Blitz rolls until it's settled.</li>
       <li><strong>Move:</strong> shift armies once, then your turn ends.</li>
