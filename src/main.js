@@ -1,0 +1,441 @@
+// Screen flow: whose turn it is, what a tap means now, and what the rail shows.
+import { LANDS, NEIGHBOURS } from './world.js';
+import * as E from './engine.js';
+import { aiStep } from './ai.js';
+import { createMap, PIECES } from './map-view.js';
+
+const $ = (id) => document.getElementById(id);
+const ME = 0;
+const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
+const GOALS = { quick: 28, world: E.N };
+const SAVE = 'risk.save';
+const PREFS = 'risk.prefs';
+
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode: play on without saving */ } },
+};
+
+let g; // the game
+let ui; // what is selected; never saved
+let run = 0; // bumping this stops any computer turns still playing out
+let fast = false;
+let watching = false;
+const freshUi = () => ({ from: null, to: null, n: 0, last: null, dice: null, note: '' });
+
+const map = createMap($('map'), { onPress: press, onHold: hold });
+const name = (t) => LANDS[t].name;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const myTurn = () => g.turn === ME && g.phase !== 'over' && g.players[ME].alive;
+
+// --- What can be tapped right now ----------------------------------------------
+function choices() {
+  if (!myTurn()) return { can: new Set() };
+  const mine = E.landsOf(g, ME);
+  if (g.phase === 'reinforce') return { can: new Set(g.pool ? mine : []), from: ui.last };
+  if (g.phase === 'attack') {
+    const { from, to } = ui;
+    if (from === null) return { can: new Set(mine.filter((t) => E.canAttackFrom(g, t))) };
+    return { can: new Set(E.enemiesNear(g, from)), from, to, focus: true };
+  }
+  if (g.phase === 'occupy') return { can: new Set(), from: g.occupy.from, to: g.occupy.to, focus: true };
+  if (g.phase === 'fortify') {
+    const { from, to } = ui;
+    if (from === null) return { can: new Set(mine.filter((t) => g.armies[t] > 1 && E.connected(g, t).size)) };
+    return { can: E.connected(g, from), from, to, focus: true };
+  }
+  return { can: new Set() };
+}
+
+function press(t) {
+  if (!myTurn() || !$('sheet').hidden) return;
+  ui.note = '';
+  if (g.phase === 'reinforce') {
+    if (t === null || !g.pool) return;
+    if (g.owner[t] !== ME) ui.note = 'Place armies on your own lands.';
+    else placeOne(t);
+  } else if (g.phase === 'attack') pressAttack(t);
+  else if (g.phase === 'fortify') pressFortify(t);
+  update();
+}
+
+function hold(t) {
+  if (!myTurn() || g.phase !== 'reinforce' || !g.pool || g.owner[t] !== ME) return false;
+  placeOne(t);
+  update();
+  return true;
+}
+function placeOne(t) {
+  E.place(g, t);
+  ui.last = t;
+}
+
+function pressAttack(t) {
+  ui.dice = null;
+  if (t === null) return void (ui.from = ui.to = null);
+  if (g.owner[t] === ME) {
+    ui.to = null;
+    if (t === ui.from) ui.from = null;
+    else if (E.canAttackFrom(g, t)) ui.from = t;
+    else {
+      ui.from = null;
+      ui.note = g.armies[t] < 2 ? `${name(t)} needs 2+ armies to attack.` : `${name(t)} has no enemy next to it.`;
+    }
+    return;
+  }
+  if (ui.from !== null && NEIGHBOURS[ui.from].includes(t)) return void (ui.to = t);
+  // Tapped an enemy first: attack from the strongest land beside it.
+  const best = NEIGHBOURS[t].filter((n) => g.owner[n] === ME && g.armies[n] > 1).sort((a, b) => g.armies[b] - g.armies[a])[0];
+  if (best === undefined) {
+    ui.from = ui.to = null;
+    ui.note = `You can't reach ${name(t)} yet.`;
+  } else [ui.from, ui.to] = [best, t];
+}
+
+function pressFortify(t) {
+  if (t === null || t === ui.from) return void (ui.from = ui.to = null);
+  if (ui.from !== null && E.connected(g, ui.from).has(t)) {
+    ui.to = t;
+    ui.n = g.armies[ui.from] - 1;
+    return;
+  }
+  ui.from = ui.to = null;
+  if (g.owner[t] !== ME) ui.note = 'Pick one of your own lands.';
+  else if (g.armies[t] < 2) ui.note = `${name(t)} has no spare armies.`;
+  else if (!E.connected(g, t).size) ui.note = `${name(t)} isn't linked to your other lands.`;
+  else ui.from = t;
+}
+
+// --- Buttons -----------------------------------------------------------------------
+const limits = () => (g.phase === 'occupy' ? [g.occupy.min, g.occupy.max] : [1, g.armies[ui.from] - 1]);
+
+// Buttons share one spot under the thumb, so a double tap could spill into the
+// next phase. Ignore taps for a moment after the phase changes.
+let readyAt = 0;
+
+const actions = {
+  rest() { E.place(g, ui.last, g.pool); },
+  undo() { ui.last = E.undoPlace(g); },
+  trade() {
+    const r = E.trade(g);
+    ui.note = `Traded: +${r.armies} armies${r.bonusLand !== null ? `, +2 in ${name(r.bonusLand)}` : ''}.`;
+  },
+  attack() { E.startAttack(g); ui = freshUi(); },
+  roll() { fight(E.roll(g, ui.from, ui.to)); },
+  blitz() { fight(E.blitz(g, ui.from, ui.to)); },
+  back() { ui.from = ui.to = ui.dice = null; },
+  doneAttack() { E.endAttack(g); ui = freshUi(); },
+  less() { ui.n = Math.max(limits()[0], ui.n - 1); },
+  more() { ui.n = Math.min(limits()[1], ui.n + 1); },
+  min() { ui.n = limits()[0]; },
+  max() { ui.n = limits()[1]; },
+  occupy() {
+    const { from, to } = g.occupy;
+    const { note: news } = ui;
+    E.occupy(g, ui.n);
+    ui = { ...freshUi(), note: news };
+    // Keep the push going from wherever can still attack.
+    if (g.phase === 'attack') ui.from = [to, from].find((t) => E.canAttackFrom(g, t)) ?? null;
+  },
+  fortify() { E.fortify(g, ui.from, ui.to, ui.n); passOn(); },
+  end() { E.endTurn(g); passOn(); },
+  skip() { fast = true; },
+  menu: showMenu,
+};
+
+function fight(r) {
+  const { from, to } = ui;
+  map.loss(from, r.lostA);
+  map.loss(to, r.lostD);
+  ui.dice = r;
+  if (r.captured) {
+    navigator.vibrate?.(30);
+    if (g.phase === 'over') return finish();
+    ui.note = r.eliminated !== null ? `${g.players[r.eliminated].name} is out! You take their cards.` : '';
+    ui.n = g.occupy.max;
+    if (g.occupy.min === g.occupy.max) actions.occupy(); // nothing to choose
+  } else if (g.armies[from] < 2) {
+    ui.from = ui.to = null;
+    ui.note = `The attack on ${name(to)} failed.`;
+  }
+}
+
+$('stage').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled || performance.now() < readyAt) return;
+  const before = g.phase;
+  actions[b.dataset.act]();
+  if (g.phase !== before) readyAt = performance.now() + 350;
+  update();
+});
+
+// --- Computer turns -------------------------------------------------------------------
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const PAUSE = { place: 300, trade: 350, attack: 620, occupy: 180, fortify: 450, phase: 0, end: 0 };
+
+function passOn() {
+  ui = freshUi();
+  playOthers();
+}
+
+async function playOthers() {
+  const mine = ++run;
+  const held = new Set(E.landsOf(g, ME));
+  fast = false;
+  while (g.phase !== 'over' && !(g.turn === ME && g.players[ME].alive)) {
+    await wait(fast ? 0 : 60);
+    while (!$('sheet').hidden && mine === run) await wait(120); // paused by a menu
+    if (mine !== run) return;
+    const who = g.turn;
+    const s = aiStep(g);
+    if (s.type === 'attack') {
+      ui.note = `${s.captured ? 'Took' : 'Attacked'} ${name(s.to)}`;
+      if (!fast) { map.loss(s.from, s.lostA); map.loss(s.to, s.lostD); }
+    } else if (s.type === 'place') ui.note = `Placed ${s.n} in ${name(s.to)}`;
+    else if (s.type === 'trade') ui.note = `Traded cards for ${s.armies}`;
+    else if (s.type === 'fortify') ui.note = `Moved ${s.n} to ${name(s.to)}`;
+    ui.show = { who, from: s.from ?? null, to: s.to ?? null };
+    if (s.eliminated === ME) {
+      update();
+      showOut();
+      continue;
+    }
+    if (s.type !== 'phase') update();
+    if (!fast) await wait(PAUSE[s.type] ?? 0);
+  }
+  if (mine !== run) return;
+  ui = freshUi();
+  if (g.phase === 'over') return finish();
+  const lost = [...held].filter((t) => g.owner[t] !== ME);
+  if (lost.length) ui.note = `Lost ${lost.slice(0, 2).map(name).join(', ')}${lost.length > 2 ? ` and ${lost.length - 2} more` : ''}.`;
+  update();
+}
+
+// --- Drawing -----------------------------------------------------------------------------
+const btn = (act, label, kind = '', off = false) => `<button class="btn ${kind}" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
+const note = () => (ui.note ? `<p>${ui.note}</p>` : '');
+
+function diceView(r) {
+  if (!r || r.rolls > 1) return r ? `<p class="dim">Lost ${r.lostA}, killed ${r.lostD}.</p>` : '';
+  const row = (label, own, foe, colour, attacker) =>
+    `<span>${label}</span><div style="--c:${colour}">${own
+      .map((v, i) => `<i class="${i < foe.length && (attacker ? v <= foe[i] : v < foe[i]) ? 'lost' : ''}">${v}</i>`)
+      .join('')}</div>`;
+  return `<div class="dice">${row('You', r.attack, r.defend, 'var(--p0)', true)}${row('Them', r.defend, r.attack, 'var(--text-2)', false)}</div>`;
+}
+
+function cardsLine() {
+  const n = g.players[ME].cards.length;
+  return n ? `<p class="dim">${plural(n, 'card', 'cards')}${E.findSet(g, ME) ? '' : ', no set yet'}</p>` : '';
+}
+const stepper = () => {
+  const [lo, hi] = limits();
+  return `<div class="stepper">${btn('less', '<span aria-label="One fewer">−</span>', '', ui.n <= lo)}<b aria-live="polite">${ui.n}</b>${btn('more', '<span aria-label="One more">+</span>', '', ui.n >= hi)}</div>
+  <div class="pair">${btn('min', `Min ${lo}`, 'quiet')}${btn('max', `Max ${hi}`, 'quiet')}</div>`;
+};
+const duel = (from, to) => `<div class="duel" style="--ca:var(--p${g.owner[from]});--cd:var(--p${g.owner[to]})">
+  <span class="a">${name(from)}</span><span class="a">${g.armies[from]}</span><span class="d">${name(to)}</span><span class="d">${g.armies[to]}</span></div>`;
+
+function railBody() {
+  if (g.phase === 'over') return `<div class="say"><p>${g.players[g.winner].name === 'You' ? 'You win' : `${g.players[g.winner].name} wins`}.</p></div>${btn('menu', 'New game', 'go')}`;
+  if (!myTurn()) return `<div class="say">${note()}</div>${btn('skip', watching ? 'Skip to the end' : 'Skip to my turn', 'quiet', fast)}`;
+
+  if (g.phase === 'reinforce') {
+    const pay = E.income(g, ME);
+    const must = E.mustTrade(g);
+    const set = E.findSet(g, ME);
+    const why = [`${pay.base} for lands`, ...pay.continents.map((c) => `${c.bonus} for ${c.name}`)].join(', ');
+    return `<div class="say">
+      <div class="big"><b>${g.pool}</b><span>${g.pool === 1 ? 'army' : 'armies'}<br>to place</span></div>
+      ${note() || (g.pool ? '<p>Tap your lands to add armies. Hold to add fast.</p>' : must ? '<p>5+ cards: trade a set to go on.</p>' : '<p>All placed.</p>')}
+      ${g.placed.length ? '' : `<p class="dim">${why}</p>`}${cardsLine()}
+    </div>
+    ${set ? btn('trade', `Trade 3 cards: +${E.setValue(g.trades)}`, must ? 'go' : '') : ''}
+    ${g.placed.length ? btn('undo', 'Undo', 'quiet') : ''}
+    ${g.pool ? (ui.last !== null ? btn('rest', `Put all ${g.pool} in ${name(ui.last)}`, 'go') : '') : btn('attack', 'Start attacking', must ? '' : 'go', must)}`;
+  }
+
+  if (g.phase === 'attack') {
+    const { from, to } = ui;
+    if (from !== null && to !== null) {
+      const odds = Math.round(E.winChance(g.armies[from], g.armies[to]) * 100);
+      return `<div class="say">${duel(from, to)}<p>${odds > 99 ? 'Over 99' : odds < 1 ? 'Under 1' : odds}% to win</p>${diceView(ui.dice)}</div>
+      ${btn('back', 'Cancel', 'quiet')}${btn('roll', 'Roll once')}${btn('blitz', 'Blitz', 'go')}`;
+    }
+    const any = E.landsOf(g, ME).some((t) => E.canAttackFrom(g, t));
+    const say = from !== null
+      ? `<p><strong>${name(from)}</strong> attacks. Tap an outlined enemy.</p>`
+      : `<p>${any ? 'Tap an enemy to attack, or pick your land first.' : 'No attacks left.'}</p>`;
+    return `<div class="say">${note()}${say}${g.captured ? '<p class="dim">Card earned this turn.</p>' : '<p class="dim">Take a land to earn a card.</p>'}</div>
+    ${from !== null ? btn('back', 'Cancel', 'quiet') : ''}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
+  }
+
+  if (g.phase === 'occupy')
+    return `<div class="say">${note()}<p>You took <strong>${name(g.occupy.to)}</strong>. Move in how many?</p>${stepper()}</div>${btn('occupy', `Move ${ui.n} in`, 'go')}`;
+
+  // fortify
+  if (ui.to !== null)
+    return `<div class="say"><p>${name(ui.from)} to <strong>${name(ui.to)}</strong></p>${stepper()}</div>${btn('back', 'Cancel', 'quiet')}${btn('fortify', `Move ${ui.n}, end turn`, 'go')}`;
+  return `<div class="say">${note()}<p>${ui.from !== null ? `From <strong>${name(ui.from)}</strong>. Tap where to send armies.` : 'One free move between your linked lands. Tap where from.'}</p></div>
+  ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : ''}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
+}
+
+function update() {
+  const step = { reinforce: 0, attack: 1, occupy: 1, fortify: 2 }[g.phase];
+  const rail = $('rail');
+  const focused = rail.contains(document.activeElement) && document.activeElement.dataset.act;
+  rail.style.setProperty('--c', `var(--p${g.turn})`);
+  rail.innerHTML = `<div class="top"><span class="who">${g.turn === ME ? 'Your turn' : g.players[g.turn].name}</span>
+    <button class="menu" data-act="menu" aria-label="Menu"><svg viewBox="0 0 22 18"><path d="M1 2H21M1 9H21M1 16H21"/></svg></button></div>
+    <ol class="steps">${['Place', 'Attack', 'Move'].map((s, i) => `<li${i === step ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>${railBody()}`;
+  if (focused) (rail.querySelector(`[data-act="${focused}"]:not(:disabled)`) ?? rail.querySelector('.go'))?.focus();
+
+  $('players').innerHTML = g.players
+    .map((p, i) => `<li class="${i === g.turn ? 'now' : ''}${p.alive ? '' : ' out'}" style="--c:var(--p${i})">
+      <svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${PIECES[i]}"/></svg><span>${p.name}</span><span class="n">${E.landsOf(g, i).length}</span></li>`)
+    .join('') + `<li class="goal">First to ${g.goal}</li>`;
+  if ($('live').textContent !== ui.note) $('live').textContent = ui.note;
+
+  const view = choices();
+  const shown = !myTurn() && ui.show ? ui.show : null;
+  // While choosing how many to move in, the map previews the split.
+  let board = g;
+  if (g.phase === 'occupy' && myTurn()) {
+    board = { ...g, armies: [...g.armies] };
+    board.armies[g.occupy.from] -= ui.n;
+    board.armies[g.occupy.to] = ui.n;
+  }
+  map.render(board, shown ? { can: new Set(), from: shown.from, to: shown.to } : view);
+  if (shown) map.arrow(shown.from, shown.to);
+  else map.arrow(view.focus ? view.from : null, view.focus ? view.to : null);
+  if (g.phase !== 'over') store.set(SAVE, g);
+}
+
+// --- Sheets -----------------------------------------------------------------------------------
+let returnTo = null;
+function openSheet(html, buttons = {}) {
+  const sheet = $('sheet');
+  returnTo = document.activeElement?.dataset?.act ?? null;
+  sheet.innerHTML = `<div class="panel" tabindex="-1">${html}</div>`;
+  sheet.hidden = false;
+  $('board').inert = $('rail').inert = true;
+  sheet.onclick = (e) => {
+    const b = e.target.closest('[data-do]');
+    if (b) buttons[b.dataset.do]();
+  };
+  sheet.onkeydown = (e) => {
+    if (e.key === 'Escape' && buttons.close) buttons.close();
+  };
+  sheet.firstChild.focus({ preventScroll: true });
+}
+function closeSheet() {
+  $('sheet').hidden = true;
+  $('board').inert = $('rail').inert = false;
+  if (returnTo) $('rail').querySelector(`[data-act="${returnTo}"]`)?.focus();
+}
+const sheetBtn = (id, label, kind = '') => `<button class="btn ${kind}" data-do="${id}">${label}</button>`;
+
+function radios(field, label, options, chosen) {
+  return `<fieldset><legend>${label}</legend><div class="opts">${options
+    .map(([v, text]) => `<label><input type="radio" name="${field}" value="${v}"${String(v) === String(chosen) ? ' checked' : ''}><span>${text}</span></label>`)
+    .join('')}</div></fieldset>`;
+}
+
+function showSetup(canClose) {
+  const p = { rivals: 3, level: 'normal', goal: 'quick', ...store.get(PREFS) };
+  openSheet(
+    `<h1 id="sheet-title">Risk</h1>
+    ${radios('rivals', 'Opponents', [1, 2, 3, 4, 5].map((n) => [n, n]), p.rivals)}
+    ${radios('level', 'Skill', [['easy', 'Easy'], ['normal', 'Normal']], p.level)}
+    ${radios('goal', 'Win with', [['quick', '28 lands'], ['world', 'All 42 lands']], p.goal)}
+    <div class="row">${canClose ? sheetBtn('close', 'Back', 'quiet') : ''}${sheetBtn('start', 'Start game', 'go')}</div>`,
+    {
+      start() {
+        const read = (f) => $('sheet').querySelector(`[name=${f}]:checked`).value;
+        const prefs = { rivals: +read('rivals'), level: read('level'), goal: read('goal') };
+        store.set(PREFS, prefs);
+        start(prefs);
+      },
+      ...(canClose && { close: closeSheet }),
+    },
+  );
+}
+
+function showMenu() {
+  if (g.phase === 'over') return showSetup(false);
+  const full = document.fullscreenEnabled;
+  openSheet(
+    `<h1 id="sheet-title">Paused</h1>
+    <ul>
+      <li>Own ${g.goal === E.N ? 'every land' : `${g.goal} lands`} to win.</li>
+      <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
+      <li><strong>Attack:</strong> highest dice win, ties go to the defender. Blitz rolls until it's settled.</li>
+      <li><strong>Move:</strong> shift armies once, then your turn ends.</li>
+      <li>Take a land to earn a card. Three alike or three different trade for armies.</li>
+    </ul>
+    <div class="row">${sheetBtn('new', 'New game', 'quiet')}${full ? sheetBtn('full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'quiet') : ''}${sheetBtn('close', 'Resume', 'go')}</div>`,
+    {
+      close: closeSheet,
+      new: () => showSetup(true),
+      full() {
+        const flip = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+        flip.then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+        closeSheet();
+      },
+    },
+  );
+}
+
+function showOut() {
+  openSheet(
+    `<h1 id="sheet-title">You're out</h1><p>You lost your last land in round ${g.round}.</p>
+    <div class="row">${sheetBtn('watch', 'Watch the rest', 'quiet')}${sheetBtn('again', 'New game', 'go')}</div>`,
+    { watch() { watching = true; closeSheet(); update(); }, again: () => showSetup(false) },
+  );
+}
+
+function finish() {
+  store.set(SAVE, null);
+  update();
+  const won = g.winner === ME;
+  openSheet(
+    `<h1 id="sheet-title">${won ? 'You win' : `${g.players[g.winner].name} wins`}</h1>
+    <p>${won ? 'You' : 'They'} took ${plural(E.landsOf(g, g.winner).length, 'land', 'lands')} by round ${g.round}.</p>
+    <div class="row">${sheetBtn('look', 'See the map', 'quiet')}${sheetBtn('again', 'Play again', 'go')}</div>`,
+    { look: closeSheet, again: () => showSetup(false) },
+  );
+}
+
+// --- Start -------------------------------------------------------------------------------------
+function deal({ rivals, level, goal }) {
+  return E.newGame({
+    players: Array.from({ length: rivals + 1 }, (_, i) => ({ name: NAMES[i], level })),
+    goal: GOALS[goal],
+  });
+}
+function start(prefs) {
+  g = deal(prefs);
+  resume();
+}
+function resume() {
+  run++;
+  watching = !g.players[ME].alive;
+  ui = freshUi();
+  if (g.phase === 'occupy' && g.turn === ME) ui.n = g.occupy.max;
+  closeSheet();
+  update();
+  if (!myTurn()) playOthers();
+}
+
+const saved = store.get(SAVE);
+if (saved?.v === 1) {
+  g = saved;
+  resume();
+} else {
+  // Show a dealt board behind the set-up sheet, without saving it.
+  g = deal({ rivals: 3, level: 'normal', goal: 'quick' });
+  ui = freshUi();
+  update();
+  store.set(SAVE, null);
+  showSetup(false);
+}
