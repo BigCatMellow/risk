@@ -12,8 +12,8 @@ const topo = JSON.parse(readFileSync(require.resolve('world-atlas/countries-50m.
 // --- Projection -----------------------------------------------------------
 // Piecewise-linear: [degree, output scale up to the next knot]. Europe is
 // stretched so its seven lands are big enough to tap; oceans are squeezed.
-const LON = [[-170, 0.8], [-125, 1.0], [-36, 0.4], [-25, 1.4], [-12, 2.2], [40, 1.15], [60, 0.95], [95, 1.15], [150, 0.7], [191, 0]];
-const LAT = [[81, 0.9], [72, 1.65], [58, 2.5], [36, 1.3], [20, 1.55], [-12, 1.25], [-38, 0.6], [-55, 0]];
+const LON = [[-170, 0.85], [-125, 1.0], [-36, 0.55], [-25, 1.0], [-12, 1.75], [40, 1.15], [60, 1.0], [150, 0.8], [191, 0]];
+const LAT = [[83.5, 0.7], [72, 1.4], [58, 2.1], [36, 1.4], [20, 1.45], [-12, 1.3], [-38, 0.9], [-55, 0]];
 const cumulative = (knots) => {
   const out = [];
   let total = 0;
@@ -73,7 +73,7 @@ function classify(country, lon, lat) {
     case 'United States of America':
       if (lon < -141 || lat > 54) return 'alaska';
       if (lon < -130) return null; // Hawaii
-      return lon < -98 ? 'westus' : 'eastus';
+      return lon < -101 ? 'westus' : 'eastus';
     case 'Canada':
       if (lon < -128 && lat < 64.5) return 'alberta';
       if (lat > 60 && !(lon > -79 && lat < 62.6)) return 'nwt';
@@ -154,11 +154,12 @@ for (let cy = PAD; cy < H - PAD; cy++) {
 }
 
 // --- Even out sizes ---------------------------------------------------------
-// A cartogram: every land pushes or pulls the map around it until it is close to
-// the size we want, so small lands are easy to tap and still in the right place.
+// A light cartogram: lands under a minimum size push the map around them outwards
+// until they are easy to tap. Big lands keep their true size and shape.
 // (Dougenik, Chrisman and Niemeyer, 1985.)
 const OUT = { w: 620, h: 390, pad: 7 };
-const EVEN = 0.72; // 0 keeps true sizes, 1 makes every land equal
+const FLOOR = 0.75; // smallest comfortable land, as a share of the average
+const EVEN = 0.75; // how far small lands go towards it: 0 not at all, 1 all the way
 {
   const V = W + 1;
   const px = new Float64Array(V * (H + 1));
@@ -181,7 +182,7 @@ const EVEN = 0.72; // 0 keeps true sizes, 1 makes every land equal
     });
   const first = measure();
   const mean = first.reduce((n, m) => n + m.area, 0) / LANDS.length;
-  const want = first.map((m) => 1.25 * mean ** EVEN * m.area ** (1 - EVEN));
+  const want = first.map((m) => Math.max(m.area, FLOOR * mean) ** EVEN * m.area ** (1 - EVEN));
   for (let round = 0; round < 40; round++) {
     const now = measure();
     const err = now.reduce((n, m, i) => n + Math.max(m.area, want[i]) / Math.min(m.area, want[i]), 0) / LANDS.length;
@@ -227,13 +228,15 @@ const ISLES = new Set(['britain', 'iceland', 'japan', 'madagascar', 'greenland']
 {
   const cut = grid.slice();
   for (let i = 0; i < grid.length; i++) {
-    if (!ISLES.has(grid[i])) continue;
+    const isle = ISLES.has(grid[i]);
+    if (!isle && ids[grid[i]] !== 'nwt') continue;
     const [x, y] = [i % W, Math.floor(i / W)];
     for (let dy = -5; dy <= 5; dy++)
       for (let dx = -5; dx <= 5; dx++) {
         if (dx * dx + dy * dy > 25 || x + dx < 0 || x + dx >= W || y + dy < 0 || y + dy >= H) continue;
         const n = grid[(y + dy) * W + x + dx];
-        if (n >= 0 && n !== grid[i]) cut[i] = -1;
+        // Baffin Island only has to keep clear of Quebec, across the Hudson Strait.
+        if (n >= 0 && n !== grid[i] && (isle || ids[n] === 'quebec')) cut[i] = -1;
       }
   }
   grid = cut;
@@ -243,11 +246,11 @@ for (let i = 0; i < grid.length - W; i++)
   for (const n of [grid[i + 1], grid[i + W]]) if (n >= 0 && grid[i] >= 0 && n !== grid[i]) joined.add(`${n},${grid[i]}`).add(`${grid[i]},${n}`);
 const border = (a, b) => joined.has(`${a},${b}`);
 
-// Fatten every coast into the sea, thin and island lands most, leaving straits.
-const GROW = { japan: 9, indonesia: 7, newguinea: 7, britain: 6, iceland: 8, madagascar: 8, centralam: 8, siam: 6, scandinavia: 5 };
-const GROW_ALL = 3;
-const STRAIT = 6;
-for (let pass = 0; pass < 9; pass++) {
+// Fatten coasts a touch, thin and island lands most, leaving straits.
+const GROW = { japan: 4, indonesia: 3, newguinea: 3, britain: 3, iceland: 4, madagascar: 3, centralam: 4, siam: 2 };
+const GROW_ALL = 1;
+const STRAIT = 4;
+for (let pass = 0; pass < 4; pass++) {
   const next = grid.slice();
   for (let i = 0; i < grid.length; i++) {
     const [x, y] = [i % W, Math.floor(i / W)];
@@ -269,10 +272,10 @@ for (let pass = 0; pass < 9; pass++) {
 
 // --- Clean up: soften coastlines, then drop specks ---------------------------
 const near = [];
-for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y <= 10) near.push(y * W + x);
-for (let pass = 0; pass < 8; pass++) {
+for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x * x + y * y <= 5) near.push(y * W + x);
+for (let pass = 0; pass < 2; pass++) {
   const next = grid.slice();
-  for (let i = 3 * W + 3; i < grid.length - 3 * W - 3; i++) {
+  for (let i = 2 * W + 2; i < grid.length - 2 * W - 2; i++) {
     const votes = new Map();
     for (const d of near) votes.set(grid[i + d], (votes.get(grid[i + d]) ?? 0) + 1);
     let best = grid[i];
@@ -282,7 +285,7 @@ for (let pass = 0; pass < 8; pass++) {
   grid = next;
 }
 const seen = new Uint8Array(W * H);
-const MIN_AREA = 260;
+const MIN_AREA = 90;
 for (let s = 0; s < grid.length; s++) {
   if (seen[s]) continue;
   const comp = [s];
@@ -300,16 +303,6 @@ for (let s = 0; s < grid.length; s++) {
     const into = [...around].sort((a, b) => b[1] - a[1])[0][0];
     for (const c of comp) grid[c] = into;
   }
-}
-
-// The Northwest Territory and Quebec are not neighbours: run Ontario up to the bay between them.
-{
-  const [nwt, quebec, ontario] = ['nwt', 'quebec', 'ontario'].map((id) => ids.indexOf(id));
-  const next = grid.slice();
-  for (let i = 0; i < grid.length; i++)
-    if (grid[i] === nwt)
-      for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) if (dx * dx + dy * dy <= 81 && grid[i + dy * W + dx] === quebec) next[i + dy * W + dx] = ontario;
-  grid = next;
 }
 
 // --- Trace shared borders so neighbouring lands fit exactly -------------------
@@ -333,7 +326,7 @@ function smooth(pts, closed) {
   let p = pts;
   const n = p.length;
   if (n < 4) return p;
-  for (let pass = 0; pass < 14; pass++)
+  for (let pass = 0; pass < 5; pass++)
     p = p.map((q, i) => {
       if (!closed && (i === 0 || i === n - 1)) return q;
       const a = p[(i - 1 + n) % n];

@@ -13,7 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
-const LABEL_AT = { na: [199, 165], sa: [246, 312], eu: [205, 106], af: [428, 252], as: [572, 210], au: [464, 335] };
+const LABEL_AT = { na: [194, 160], sa: [251, 298], eu: [209, 90], af: [436, 266], as: [568, 200], au: [464, 322] };
 
 const node = (tag, attrs = {}, parent) => {
   const el = document.createElementNS(NS, tag);
@@ -24,6 +24,7 @@ const node = (tag, attrs = {}, parent) => {
 
 const MAX_ZOOM = 4;
 const SNAP = [0, 7, 14, 21, 28, 35]; // px around a touch to search for a land
+const TOKEN = 20; // px around an army token that always means its land
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /**
@@ -115,8 +116,8 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     const draw = (dx) => {
       const len = Math.hypot(q.x - p.x, q.y - p.y);
       const [ux, uy] = [(q.x - p.x) / len, (q.y - p.y) / len];
-      const [x1, y1] = [p.x + dx + ux * 14, p.y + uy * 14];
-      const [x2, y2] = [q.x + dx - ux * 21, q.y - uy * 21];
+      const [x1, y1] = [p.x + dx + ux * 12, p.y + uy * 12];
+      const [x2, y2] = [q.x + dx - ux * 18, q.y - uy * 18];
       if (len > 40) {
         node('path', { class: 'arrow under', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
         node('path', { class: 'arrow', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
@@ -151,7 +152,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     view.y = keep(y, h, VIEW.h);
     svg.setAttribute('viewBox', `${view.x - w / 2} ${view.y - h / 2} ${w} ${h}`);
     // Tokens grow slower than the land, so more of each land shows close up.
-    svg.style.setProperty('--token', 1.3 * view.k ** -0.45);
+    svg.style.setProperty('--token', 1.12 * view.k ** -0.45);
     if (zoomed !== view.k > 1.05) onZoom((zoomed = !zoomed));
   }
   function glideTo(k, x, y) {
@@ -205,6 +206,15 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       const t = document.elementFromPoint(x, y)?.dataset?.land;
       return t === undefined ? null : +t;
     };
+    // The token is what people aim at, so it beats whatever coast or border is under it.
+    let close = null;
+    let gap = TOKEN;
+    badges.forEach(({ g }, t) => {
+      const b = g.getBoundingClientRect();
+      const d = Math.hypot(b.x + b.width / 2 - clientX, b.y + b.height / 2 - clientY);
+      if (d < gap) [close, gap] = [t, d];
+    });
+    if (close !== null && (exact || tappable.has(close))) return close;
     const direct = probe(clientX, clientY);
     // When a tap commits at once, only taps in the sea may snap.
     if (exact && direct !== null) return direct;

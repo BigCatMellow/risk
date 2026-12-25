@@ -14,7 +14,7 @@ This game helps **one person on a phone** play **a full game of Risk in short si
 
 | Tension | Choice |
 | --- | --- |
-| True geography vs tappable lands | Tappable. The map is a cartogram: every land is pushed towards the same size, coasts are fattened and oceans shrunk |
+| True geography vs tappable lands | Real continent shapes, with lands under a minimum size enlarged and oceans shrunk. An army token always owns the 20 px around it, so taps don't depend on the coastline |
 | Classic rules vs speed | Classic rules, plus auto set-up, one-tap attacks and a 28-land win |
 | Showing everything vs clean map | Map holds only colour, army count and continent bonus. Words go in the rail |
 
@@ -49,7 +49,7 @@ Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, C
 
 - Rules tests, and computer-only games to completion at 2 to 6 players.
 - Full games tapped through in Chromium at 740×340 and 375×740 with touch; 667×331 with six players; 1280×800.
-- At 412×780, 16 px off a token still lands on that land 671 times in 672 before any snapping (486 before the cartogram).
+- At 412×780, one-tap attacks 16 px off a token's centre picked the right land 352 times in 352.
 - **Not checked:** a real iPhone or Android device, a screen reader, independent review.
 
 ## Later
