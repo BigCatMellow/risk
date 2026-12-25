@@ -24,14 +24,15 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Signature:** each player has a colour *and* a token shape, so ownership never depends on colour alone.
 - White is only for selection and targets. The filled button in your colour is the one main action.
-- Whole map always in view: no pan, no zoom.
+- Whole map by default. Pinch, drag or the magnifier gets you close; rivals' turns return to the whole map.
 - One type family, Barlow Condensed: narrow enough for the rail, clear digits.
 - Avoid: cards in cards, glass, gradients, badges for decoration, pop-ups during play.
 
 ## Behaviour contracts
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
-- **Near misses** snap to the closest land that can be used (26 px).
+- **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
+- **Close up**, choosing an attacker backs off just enough to show every target.
 - **Placing** can be undone until you start attacking.
 - **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
 - **Tap an enemy first** and your strongest neighbour is picked as the attacker.

@@ -22,9 +22,15 @@ const node = (tag, attrs = {}, parent) => {
   return el;
 };
 
-/** onPress(land) fires on touch down, onHold(land) repeats while held. */
-export function createMap(svg, { onPress, onHold }) {
-  svg.setAttribute('viewBox', `0 0 ${VIEW.w} ${VIEW.h}`);
+const MAX_ZOOM = 4;
+const SNAP = [0, 7, 14, 21, 28, 35]; // px around a touch to search for a land
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/**
+ * onPress(land) fires on release, onHold(land) repeats while held,
+ * onZoom(zoomed) fires when the view changes between whole map and close up.
+ */
+export function createMap(svg, { onPress, onHold, onZoom }) {
   const lanes = node('g', {}, svg);
   for (const [a, b] of LANES) {
     const [p, q] = [SHAPES[a], SHAPES[b]];
@@ -57,15 +63,15 @@ export function createMap(svg, { onPress, onHold }) {
   const badgeLayer = node('g', {}, svg);
   const badges = SHAPES.map((s) => {
     const spot = node('g', { transform: `translate(${s.x} ${s.y})` }, badgeLayer);
-    const g = node('g', { class: 'badge' }, spot);
+    const g = node('g', { class: 'badge' }, node('g', { class: 'token' }, spot));
     return { g, piece: node('path', {}, g), text: node('text', { y: 4.4 }, g) };
   });
   const fxLayer = node('g', {}, svg);
 
-  let actionable = new Set();
+  let tappable = new Set();
 
-  function render(g, { can = new Set(), from = null, to = null, focus = false } = {}) {
-    actionable = can;
+  function render(g, { can = new Set(), tap = can, from = null, to = null, focus = false } = {}) {
+    tappable = tap;
     svg.classList.toggle('focus', focus);
     for (let t = 0; t < LANDS.length; t++) {
       const state = `${can.has(t) ? ' can' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
@@ -127,45 +133,173 @@ export function createMap(svg, { onPress, onHold }) {
     setTimeout(() => el.remove(), 1000);
   }
 
+  // --- View: zoom and pan -----------------------------------------------------
+  const box = { w: VIEW.w, h: VIEW.h }; // the svg's own size, before any turning
+  const view = { k: 1, x: VIEW.w / 2, y: VIEW.h / 2 }; // zoom, and the map point in the middle
+  const scale = (k = view.k) => Math.min(box.w / VIEW.w, box.h / VIEW.h) * k; // px per map unit
+  let zoomed = false;
+  let glide = 0;
+
+  function setView(k, x, y) {
+    view.k = Math.max(1, Math.min(MAX_ZOOM, k));
+    const w = box.w / scale();
+    const h = box.h / scale();
+    const keep = (at, size, full) => (size >= full ? full / 2 : Math.max(size / 2, Math.min(full - size / 2, at)));
+    view.x = keep(x, w, VIEW.w);
+    view.y = keep(y, h, VIEW.h);
+    svg.setAttribute('viewBox', `${view.x - w / 2} ${view.y - h / 2} ${w} ${h}`);
+    // Tokens grow slower than the land, so more of each land shows close up.
+    svg.style.setProperty('--token', view.k ** -0.45);
+    if (zoomed !== view.k > 1.05) onZoom((zoomed = !zoomed));
+  }
+  function glideTo(k, x, y) {
+    cancelAnimationFrame(glide);
+    if (calm.matches) return setView(k, x, y);
+    const a = { ...view };
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, Math.max(0, (now - t0) / 200));
+      const e = 1 - (1 - t) ** 3;
+      setView(a.k + (k - a.k) * e, a.x + (x - a.x) * e, a.y + (y - a.y) * e);
+      if (t < 1) glide = requestAnimationFrame(step);
+    };
+    glide = requestAnimationFrame(step);
+  }
+  new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width) return;
+    box.w = entry.contentRect.width;
+    box.h = entry.contentRect.height;
+    setView(view.k, view.x, view.y);
+  }).observe(svg);
+
+  const wholeMap = () => glideTo(1, VIEW.w / 2, VIEW.h / 2);
+  const zoomTo = (t, k = 2.2) => glideTo(k, SHAPES[t].x, SHAPES[t].y);
+
+  /** When close up, move (and if needed back off) until these lands are in sight. */
+  function reveal(list) {
+    if (!zoomed || !list.length) return;
+    const edge = 24;
+    const xs = list.map((t) => SHAPES[t].x);
+    const ys = list.map((t) => SHAPES[t].y);
+    const [l, r, t, b] = [Math.min(...xs) - edge, Math.max(...xs) + edge, Math.min(...ys) - edge, Math.max(...ys) + edge];
+    const k = Math.max(1, Math.min(view.k, box.w / scale(1) / (r - l), box.h / scale(1) / (b - t)));
+    const w = box.w / scale(k) / 2;
+    const h = box.h / scale(k) / 2;
+    const x = Math.min(l + w, Math.max(r - w, view.x));
+    const y = Math.min(t + h, Math.max(b - h, view.y));
+    if (k !== view.k || x !== view.x || y !== view.y) glideTo(k, x, y);
+  }
+
   // --- Input ---------------------------------------------------------------
-  function toMap(e) {
-    // The stage may be turned on its side, so undo that before scaling.
+  function local(e) {
+    // The stage may be turned on its side, so undo that first.
     const r = svg.getBoundingClientRect();
     const turned = getComputedStyle(document.getElementById('stage')).transform !== 'none';
-    const [px, py, w, h] = turned
-      ? [e.clientY - r.top, r.right - e.clientX, r.height, r.width]
-      : [e.clientX - r.left, e.clientY - r.top, r.width, r.height];
-    const k = Math.min(w / VIEW.w, h / VIEW.h);
-    return { x: (px - (w - VIEW.w * k) / 2) / k, y: (py - (h - VIEW.h * k) / 2) / k, k };
+    return turned ? { x: e.clientY - r.top, y: r.right - e.clientX } : { x: e.clientX - r.left, y: e.clientY - r.top };
   }
-  function landAt(e) {
-    const hit = e.target.dataset?.land;
-    if (hit !== undefined && actionable.has(+hit)) return +hit;
-    // Fat-finger help: a near miss snaps to the closest land you can use.
-    const { x, y, k } = toMap(e);
-    let best = null;
-    for (const t of actionable) {
-      const d = Math.hypot(SHAPES[t].x - x, SHAPES[t].y - y) * k;
-      if (d < 26 && (!best || d < best.d)) best = { t, d };
-    }
-    if (best) return best.t;
-    return hit === undefined ? null : +hit;
+  /** The land under a touch, or the closest one that would do something. */
+  function landAt({ clientX, clientY }) {
+    const probe = (x, y) => {
+      const t = document.elementFromPoint(x, y)?.dataset?.land;
+      return t === undefined ? null : +t;
+    };
+    const direct = probe(clientX, clientY);
+    for (const r of SNAP)
+      for (let i = 0; i < (r ? 12 : 1); i++) {
+        const t = probe(clientX + r * Math.cos((i * Math.PI) / 6), clientY + r * Math.sin((i * Math.PI) / 6));
+        if (t !== null && tappable.has(t)) return t;
+      }
+    return direct;
   }
+
+  const touches = new Map();
+  let press = null; // { land, at, held, panning } while one finger is down
   let timer;
-  const release = () => clearTimeout(timer);
-  svg.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || e.button) return;
-    e.preventDefault();
-    release();
-    const t = landAt(e);
-    onPress(t);
-    if (t === null) return;
+  const mark = (t) => {
+    edges.forEach((el, i) => el.classList.toggle('press', i === t));
+  };
+  function dropPress() {
+    clearTimeout(timer);
+    press = null;
+    mark(null);
+  }
+  function startHold() {
+    clearTimeout(timer);
     const again = () => {
-      if (onHold(t)) timer = setTimeout(again, 75);
+      if (!press || press.land === null || !onHold(press.land)) return;
+      press.held = true;
+      timer = setTimeout(again, 75);
     };
     timer = setTimeout(again, 380);
+  }
+
+  svg.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    cancelAnimationFrame(glide);
+    touches.set(e.pointerId, local(e));
+    dropPress();
+    if (touches.size > 1) return; // a pinch, not a tap
+    const land = landAt(e);
+    press = { land, at: local(e), held: false, panning: false };
+    if (tappable.has(land)) mark(land);
+    startHold();
   });
-  for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release);
+  svg.addEventListener('pointermove', (e) => {
+    const was = touches.get(e.pointerId);
+    if (!was) return;
+    const now = local(e);
+    if (touches.size === 2) {
+      const other = [...touches].find(([id]) => id !== e.pointerId)[1];
+      const gap = (p) => Math.max(20, Math.hypot(p.x - other.x, p.y - other.y));
+      const mid = (p) => ({ x: (p.x + other.x) / 2 - box.w / 2, y: (p.y + other.y) / 2 - box.h / 2 });
+      const [a, b] = [mid(was), mid(now)];
+      const k = Math.max(1, Math.min(MAX_ZOOM, (view.k * gap(now)) / gap(was)));
+      // Keep the map point between the fingers under them.
+      setView(k, view.x + a.x / scale() - b.x / scale(k), view.y + a.y / scale() - b.y / scale(k));
+    } else if (press && !press.held) {
+      const far = Math.hypot(now.x - press.at.x, now.y - press.at.y) > 10;
+      if (zoomed && (press.panning || far)) {
+        if (!press.panning) {
+          clearTimeout(timer);
+          mark(null);
+          press.panning = true;
+        }
+        setView(view.k, view.x - (now.x - was.x) / scale(), view.y - (now.y - was.y) / scale());
+      } else if (!zoomed && far) {
+        // Whole map: slide to adjust, lift to choose.
+        const land = landAt(e);
+        if (land !== press.land) {
+          press.land = land;
+          mark(tappable.has(land) ? land : null);
+          startHold();
+        }
+      }
+    }
+    touches.set(e.pointerId, now);
+  });
+  svg.addEventListener('pointerup', (e) => {
+    if (!touches.delete(e.pointerId)) return;
+    const done = press;
+    dropPress();
+    if (done && !done.held && !done.panning) onPress(done.land);
+  });
+  svg.addEventListener('pointercancel', (e) => {
+    touches.delete(e.pointerId);
+    dropPress();
+  });
+  window.addEventListener('blur', () => {
+    touches.clear();
+    dropPress();
+  });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = local(e);
+    const [dx, dy] = [p.x - box.w / 2, p.y - box.h / 2];
+    const k = Math.max(1, Math.min(MAX_ZOOM, view.k * Math.exp(-e.deltaY / 400)));
+    setView(k, view.x + dx / scale() - dx / scale(k), view.y + dy / scale() - dy / scale(k));
+  }, { passive: false });
   svg.addEventListener('contextmenu', (e) => e.preventDefault());
   svg.addEventListener('keydown', (e) => {
     const t = e.target.dataset?.land;
@@ -184,5 +318,5 @@ export function createMap(svg, { onPress, onHold }) {
     if (t !== undefined) edges[t].classList.remove('key');
   });
 
-  return { render, arrow, loss };
+  return { render, arrow, loss, reveal, zoomTo, wholeMap, isZoomed: () => zoomed };
 }
