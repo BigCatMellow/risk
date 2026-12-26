@@ -34,7 +34,7 @@ The game saves after every move and resumes when reopened.
 
 `npm test` checks the rules. `npm run simulate` plays computer-only games to check balance and length.
 
-Design decisions: [docs/DESIGN.md](docs/DESIGN.md).
+Design decisions: [docs/DESIGN.md](docs/DESIGN.md). How it was made and what we learned: [retrospective](retrospective/README.md).
 
 ## Credits
 
