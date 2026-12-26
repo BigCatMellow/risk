@@ -22,9 +22,9 @@ const store = {
 let g; // the game
 let ui; // what is selected; never saved
 let run = 0; // bumping this stops any computer turns still playing out
-let fast = false;
+let pace = 'quick'; // how rivals' turns play out: 'slow', 'quick' or 'instant'
 let watching = false;
-let autoSkip = store.get(AUTO_SKIP) ?? true; // rivals' turns pass at once
+let autoSkip = store.get(AUTO_SKIP) ?? true; // rivals' turns fly by
 let oneTap = store.get(ONE_TAP) ?? true; // attack: tap an enemy and it is fought out
 const freshUi = () => ({ from: null, to: null, n: 0, last: null, dice: null, note: '', sure: null, hit: null });
 
@@ -212,11 +212,11 @@ const actions = {
   },
   fortify() { E.fortify(g, ui.from, ui.to, ui.n); passOn(); },
   end() { E.endTurn(g); passOn(); },
-  skip() { fast = true; },
+  skip() { pace = 'instant'; },
   autoSkip() {
     autoSkip = !autoSkip;
     store.set(AUTO_SKIP, autoSkip);
-    if (!myTurn()) fast = autoSkip;
+    if (!myTurn()) pace = autoSkip ? 'quick' : 'slow';
   },
   zoom() {
     if (map.isZoomed()) return map.wholeMap();
@@ -256,7 +256,12 @@ $('stage').addEventListener('click', (e) => {
 
 // --- Computer turns -------------------------------------------------------------------
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const PAUSE = { place: 300, trade: 350, attack: 620, occupy: 180, fortify: 450, phase: 0, end: 0 };
+const PAUSE = {
+  slow: { step: 60, place: 300, trade: 350, attack: 620, occupy: 180, fortify: 450 },
+  quick: { step: 0, place: 100, trade: 80, attack: 150, fortify: 130 },
+  instant: { step: 0 },
+};
+const LONG_ROUND = 20; // battles after which quick turns speed up again
 
 function passOn() {
   ui = freshUi();
@@ -266,17 +271,20 @@ function passOn() {
 async function playOthers() {
   const mine = ++run;
   const held = new Set(E.landsOf(g, ME));
-  fast = autoSkip && !watching;
-  if (!fast) map.wholeMap(); // rivals can strike anywhere
+  pace = autoSkip && !watching ? 'quick' : 'slow';
+  let battles = 0;
+  map.wholeMap(); // rivals can strike anywhere
   while (g.phase !== 'over' && !(g.turn === ME && g.players[ME].alive)) {
-    await wait(fast ? 0 : 60);
+    await wait(PAUSE[pace].step);
     while (!$('sheet').hidden && mine === run) await wait(120); // paused by a menu
     if (mine !== run) return;
     const who = g.turn;
     const s = aiStep(g);
+    if (pace !== 'slow' && g.phase === 'occupy') aiStep(g); // take and move in as one beat
     if (s.type === 'attack') {
       ui.note = `${s.captured ? 'Took' : 'Attacked'} ${name(s.to)}`;
-      if (!fast) { map.loss(s.from, s.lostA); map.loss(s.to, s.lostD); }
+      battles++;
+      if (pace !== 'instant') { map.loss(s.from, s.lostA); map.loss(s.to, s.lostD); }
     } else if (s.type === 'place') ui.note = `Placed ${s.n} in ${name(s.to)}`;
     else if (s.type === 'trade') ui.note = `Traded cards for ${s.armies}`;
     else if (s.type === 'fortify') ui.note = `Moved ${s.n} to ${name(s.to)}`;
@@ -286,8 +294,10 @@ async function playOthers() {
       showOut();
       continue;
     }
-    if (s.type !== 'phase' && !fast) update();
-    if (!fast) await wait(PAUSE[s.type] ?? 0);
+    if (pace === 'instant') continue;
+    if (s.type !== 'phase') update();
+    const pause = PAUSE[pace][s.type] ?? 0;
+    if (pause) await wait(pace === 'quick' && battles > LONG_ROUND ? pause / 2 : pause);
   }
   if (mine !== run) return;
   ui = freshUi();
@@ -326,7 +336,7 @@ const duel = (from, to) => `<div class="duel" style="--ca:var(--p${g.owner[from]
 
 function railBody() {
   if (g.phase === 'over') return `<div class="say"><p>${g.players[g.winner].name === 'You' ? 'You win' : `${g.players[g.winner].name} wins`}.</p></div>${btn('menu', 'New game', 'go')}`;
-  if (!myTurn()) return `<div class="say">${note()}</div>${watching ? '' : toggle('autoSkip', 'Auto-skip', autoSkip)}${btn('skip', watching ? 'Skip to the end' : 'Skip to my turn', 'quiet', fast)}`;
+  if (!myTurn()) return `<div class="say">${note()}</div>${watching ? '' : toggle('autoSkip', 'Quick turns', autoSkip)}${btn('skip', watching ? 'Skip to the end' : 'Skip to my turn', 'quiet', pace === 'instant')}`;
 
   if (g.phase === 'reinforce') {
     const pay = E.income(g, ME);
@@ -364,7 +374,7 @@ function railBody() {
   if (ui.to !== null)
     return `<div class="say"><p>${name(ui.from)} to <strong>${name(ui.to)}</strong></p>${stepper()}</div>${btn('back', 'Cancel', 'quiet')}${btn('fortify', `Move ${ui.n}, end turn`, 'go')}`;
   return `<div class="say">${note()}<p>${ui.from !== null ? `From <strong>${name(ui.from)}</strong>. Tap where to send armies.` : 'One free move between your linked lands. Tap where from.'}</p></div>
-  ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : toggle('autoSkip', 'Auto-skip', autoSkip)}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
+  ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : toggle('autoSkip', 'Quick turns', autoSkip)}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
 }
 
 function update() {
@@ -459,7 +469,7 @@ function showMenu() {
       <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
       <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed ring means poor odds, so it asks for a second tap.</li>
-      <li><strong>Move:</strong> shift armies once, then your turn ends. Turn off auto-skip there to watch rivals play.</li>
+      <li><strong>Move:</strong> shift armies once, then your turn ends. Turn off quick turns there to watch rivals play slowly.</li>
       <li>Take a land to earn a card. Three alike or three different trade for armies.</li>
     </ul>
     <div class="row">${sheetBtn('new', 'New game', 'quiet')}${full ? sheetBtn('full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'quiet') : ''}${sheetBtn('close', 'Resume', 'go')}</div>`,
@@ -479,7 +489,7 @@ function showOut() {
   openSheet(
     `<h1 id="sheet-title">You're out</h1><p>You lost your last land in round ${g.round}.</p>
     <div class="row">${sheetBtn('watch', 'Watch the rest', 'quiet')}${sheetBtn('again', 'New game', 'go')}</div>`,
-    { watch() { watching = true; fast = false; closeSheet(); update(); }, again: () => showSetup(false) },
+    { watch() { watching = true; pace = 'slow'; closeSheet(); update(); }, again: () => showSetup(false) },
   );
 }
 

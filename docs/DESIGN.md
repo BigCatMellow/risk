@@ -37,7 +37,7 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
   - Under 50% to win, the ring is dashed and the attack needs a second tap.
   - These taps cannot be undone, so only taps in the sea snap, and map taps pause for 250 ms after a battle.
   - Off: pick, see the odds, roll once or blitz, and choose how many move in.
-- **Auto-skip rivals** (on by default, switch in the Move step): rivals' turns pass at once and the map keeps your zoom. You come back to a note of the lands you lost. Off: their moves play out one by one.
+- **Quick turns** (on by default, switch in the Move step): rivals' moves fly past at about seven battles a second, so you see the war happen in two or three seconds, then get a note of the lands you lost. Rounds with over 20 battles speed up. The skip button jumps straight to your turn. Off: moves play at reading speed.
 - **Close up**, choosing an attacker backs off just enough to show every target.
 - **Placing** can be undone until you start attacking.
 - **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
