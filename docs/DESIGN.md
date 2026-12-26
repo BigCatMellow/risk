@@ -10,12 +10,12 @@ This game helps **one person on a phone** play **a full game of Risk in short si
 - Platform: phone in landscape first; desktop works.
 - Essential: who owns what, how many armies, whose turn, what I can tap.
 - Secondary: income breakdown, card count, odds.
-- Not in scope now: online play, factory or economy layer, sound.
+- Not in scope now: online play, factories, sound.
 
 | Tension | Choice |
 | --- | --- |
 | True geography vs tappable lands | A real map (Natural Earth 1:10m coasts, lakes and borders, Miller projection) with gentle magnifiers over Europe, the East Indies, Central America and Japan. Touch does not rely on land size: each army token owns up to 20 px around it |
-| Classic rules vs speed | Classic rules, plus auto set-up, one-tap attacks and a 28-land win |
+| Classic rules vs speed | Crowns to hold instead of a land count, one screen per turn, one-tap attacks. Dice, continents, cards and borders stay |
 | Showing everything vs clean map | Map holds only colour, army count and continent bonus. Words go in the rail |
 
 ## Visual direction
@@ -33,27 +33,32 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
 - **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
-- **One-tap attack** (on by default, switch in the rail): tap a white-ringed enemy and your biggest neighbouring army fights to the end, then moves in. It leaves the bulk behind only when the new land has no enemies and the old one does. Tap your own land first to choose the attacker.
-  - Under 50% to win, the ring is dashed and the attack needs a second tap.
-  - These taps cannot be undone, so only taps in the sea snap, and map taps pause for 250 ms after a battle.
-  - Off: pick, see the odds, roll once or blitz, and choose how many move in.
-- **Auto-skip rivals** (on by default, switch in the Move step): rivals' turns pass at once and the map keeps your zoom. You come back to a note of the lands you lost. Off: their moves play out one by one.
-- **Close up**, choosing an attacker backs off just enough to show every target.
-- **Placing** can be undone until you start attacking.
-- **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
-- **Tap an enemy first** and your strongest neighbour is picked as the attacker.
+- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. You choose 12, 20 or 30 points at set-up: about 7, 11 or 16 rounds with 4 players in simulation. 20 is the default, because 12 was fun but over too soon in real play. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
+- **A turn is one screen.** Tap your lands and this turn's armies split evenly between them; tap one again to drop it; the first battle fixes them. Tap an enemy without placing and every army joins that attack.
+- **Who attacks:** a land you just armed and the army pushing on from it, else one that is not a crown if it should win, else your biggest next door. Tap your own land first to choose.
+- **One-tap attack:** a white ring means you will probably win. A dashed ring means under 50%, and needs a second tap, with the chance shown for the whole road. Crowns within reach light up from anywhere on the map.
+- Attacks cannot be undone, so only taps in the sea snap, and map taps pause for 250 ms after a battle.
+- **Middle of three:** each battle is rolled three times and the middle result counts. Same for everyone. Freak results fade, near-even fights stay open.
+- **End turn** shows the points it will score, or that it wins. Armies with no enemy beside them march to the front; crown lands keep 3. This replaces the Move step and drawn supply lines.
+- **Rivals' turns** fly past at about seven battles a second. The skip button jumps to your turn. The winning move stays on screen before the result covers it.
+- **Rivals lean towards the leader's crowns**, whoever that is.
+- With 2 or 3 players, later players start with a few more armies on their crowns to even out going first.
 - **Interrupted:** state saves after every move, mid-turn included.
 - Lands and buttons are keyboard operable with names; reduced motion is respected.
 
 Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, CONTEXT-001, STATE-002, A11Y-002, A11Y-004, A11Y-009, AI-WORK-004.
 
+## How these rules were chosen
+
+Four designers each played and reworked their own copy from a different idea, then two fresh judges played all four without notes. Both put Crowns first. See [playtest](playtest/README.md).
+
 ## Checked
 
 - Rules tests, and computer-only games to completion at 2 to 6 players.
-- Full games tapped through in Chromium at 740×340 and 375×740 with touch; 667×331 with six players; 1280×800.
-- At 412×780, one-tap attacks 12 px off a token's centre picked the right land 352 times in 352; at 16 px, 321 in 352. Zoom in for more room.
+- Full games tapped through in Chromium at 915×340 with touch (see `docs/playtest`); set-up, menu and a turn viewed at 412×780 and with six players.
+- Measured on the version before crowns, not repeated: at 412×780, one-tap attacks 12 px off a token's centre picked the right land 352 times in 352; at 16 px, 321 in 352. Zoom in for more room.
 - **Not checked:** a real iPhone or Android device, a screen reader, independent review.
 
 ## Later
 
-The rules engine is separate from the screen and keeps plain JSON state, so an economy or factory layer could be added per land without redrawing the game.
+The rules engine is separate from the screen and keeps plain JSON state, so factories could be added per land without redrawing the game.
