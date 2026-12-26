@@ -59,7 +59,7 @@ PRs 1 and 2 are merged. PRs 3, 4 and 5 are open as this is written.
 
 Rechecked for this write-up on PR 5's code: its 13 tests pass, and 800 simulated four-player games gave a median of 7 rounds and a longest of 10, matching the notes.
 
-**One new problem:** with four *easy* rivals and no person, whoever goes first wins about 65% of games (25% would be even). Normal rivals are fair, at 26 to 28%. The notes give turn-order figures only for normal. How this affects a person playing against easy rivals was not measured.
+**One new problem:** with four *easy* computer players and no person, whoever goes first wins about 65% of games (25% would be even). Normal rivals are fair, at 26 to 28%. The notes give turn-order figures only for normal. How this affects a person playing against easy rivals was not measured.
 
 Still unknown:
 
