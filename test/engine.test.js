@@ -109,12 +109,12 @@ test('crowns: one each (two each for 2 players), 7 armies or more, spread out', 
   }
 });
 
-test('cards: every third brings armies, 5 more each time', () => {
+test('cards: every third brings 5 armies', () => {
   const g = board({ japan: 1 }, { phase: 'attack' });
   g.players[1].cards = 7;
   const base = E.income(g, 1).total;
   E.endTurn(g);
-  assert.deepEqual([g.pool, g.traded, g.players[1].cards, E.nextSet(g, 1)], [base + 15, 15, 1, 15]);
+  assert.deepEqual([g.pool, g.traded, g.players[1].cards], [base + 10, 10, 1]);
 });
 
 test('knocking a player out takes their cards and skips their turn', () => {

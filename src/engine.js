@@ -5,6 +5,7 @@ import { LANDS, NEIGHBOURS, CONTINENTS, CONTINENT_LANDS } from './world.js';
 export const N = LANDS.length;
 export const START_ARMIES = { 2: 40, 3: 35, 4: 30, 5: 25, 6: 20 };
 export const CARDS_PER_SET = 3;
+export const SET_ARMIES = 5; // what each set brings
 
 function rand(g) {
   // mulberry32: the seed lives in the state, so games can be replayed in tests.
@@ -36,7 +37,7 @@ export function newGame({ players, crowns = 12, seed = (Math.random() * 2 ** 32)
   const g = {
     v: 2,
     seed,
-    players: players.map((p) => ({ ...p, cards: 0, sets: 0, alive: true, score: 0 })),
+    players: players.map((p) => ({ ...p, cards: 0, alive: true, score: 0 })),
     crowns: [], // crown lands, one per player at the start (two each with 2 players)
     crownGoal: crowns, // each crown you hold as your turn ends scores 1; this many wins
     owner: Array(N).fill(0),
@@ -139,9 +140,6 @@ export function connected(g, t) {
   seen.delete(t);
   return seen;
 }
-
-/** Armies a player's next set of cards brings: 5, then 10, 15 and so on. */
-export const nextSet = (g, p) => 5 * (g.players[p].sets + 1);
 
 // --- Reinforce --------------------------------------------------------------------
 
@@ -288,9 +286,8 @@ export function endTurn(g) {
   g.pool = income(g, g.turn).total;
   g.traded = 0; // armies from cards this turn
   while (now.cards >= CARDS_PER_SET) {
-    g.traded += nextSet(g, g.turn);
+    g.traded += SET_ARMIES;
     now.cards -= CARDS_PER_SET;
-    now.sets++;
   }
   g.pool += g.traded;
   return moved;

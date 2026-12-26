@@ -33,12 +33,13 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
 - **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
-- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. Winning by a captured crown is immediate. The rail warns when a rival can win and says what to take.
+- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
 - **A turn is one screen.** Tap your lands and this turn's armies split evenly between them; tap one again to drop it; the first battle fixes them. Tap an enemy without placing and every army joins that attack.
+- **Who attacks:** a land you just armed and the army pushing on from it, else one that is not a crown if it should win, else your biggest next door. Tap your own land first to choose.
 - **One-tap attack:** a white ring means you will probably win. A dashed ring means under 50%, and needs a second tap, with the chance shown for the whole road. Crowns within reach light up from anywhere on the map.
 - Attacks cannot be undone, so only taps in the sea snap, and map taps pause for 250 ms after a battle.
 - **Middle of three:** each battle is rolled three times and the middle result counts. Same for everyone. Freak results fade, near-even fights stay open.
-- **End turn** shows the points it will score. Armies with no enemy beside them march to the front; crown lands keep 3. This replaces the Move step and drawn supply lines.
+- **End turn** shows the points it will score, or that it wins. Armies with no enemy beside them march to the front; crown lands keep 3. This replaces the Move step and drawn supply lines.
 - **Rivals' turns** fly past at about seven battles a second. The skip button jumps to your turn. The winning move stays on screen before the result covers it.
 - **Rivals lean towards the leader's crowns**, whoever that is.
 - With 2 or 3 players, later players start with a few more armies on their crowns to even out going first.
@@ -47,10 +48,14 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, CONTEXT-001, STATE-002, A11Y-002, A11Y-004, A11Y-009, AI-WORK-004.
 
+## How these rules were chosen
+
+Four designers each played and reworked their own copy from a different idea, then two fresh judges played all four without notes. Both put Crowns first. See [playtest](playtest/README.md).
+
 ## Checked
 
 - Rules tests, and computer-only games to completion at 2 to 6 players.
-- Full games tapped through in Chromium at 915×340 with touch (see `notes/LOG.md`); set-up, menu and a turn viewed at 412×780 and with six players.
+- Full games tapped through in Chromium at 915×340 with touch (see `docs/playtest`); set-up, menu and a turn viewed at 412×780 and with six players.
 - Measured on the version before crowns, not repeated: at 412×780, one-tap attacks 12 px off a token's centre picked the right land 352 times in 352; at 16 px, 321 in 352. Zoom in for more room.
 - **Not checked:** a real iPhone or Android device, a screen reader, independent review.
 
