@@ -2,6 +2,7 @@
 // animate each step; call it until the turn passes on.
 import { CONTINENTS, CONTINENT_LANDS, LANDS } from './world.js';
 import * as E from './engine.js';
+import { conquestStep } from './ai-conquest.js';
 
 const continentOf = (t) => LANDS[t].continent;
 const isBorder = (g, t) => E.enemiesNear(g, t).length > 0;
@@ -165,6 +166,7 @@ function occupy(g, p) {
 }
 
 export function aiStep(g) {
+  if (g.mode === 'conquest') return conquestStep(g);
   const p = g.turn;
   if (g.phase === 'reinforce') return reinforce(g, p);
   if (g.phase === 'attack') return attack(g, p);

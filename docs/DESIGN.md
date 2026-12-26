@@ -33,7 +33,7 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
 - **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
-- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. You choose 12, 20 or 30 points at set-up: about 7, 11 or 16 rounds with 4 players in simulation. 20 is the default, because 12 was fun but over too soon in real play. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
+- **Goal (Crowns):** crowns mark the few lands that matter. Points only go up, so a game always ends. You choose 12, 20 or 30 points at set-up: about 7, 11 or 16 rounds with 4 players in simulation. 20 is the default, because 12 was fun but over too soon in real play. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
 - **A turn is one screen.** Tap your lands and this turn's armies split evenly between them; tap one again to drop it; the first battle fixes them. Tap an enemy without placing and every army joins that attack.
 - **Who attacks:** a land you just armed and the army pushing on from it, else one that is not a crown if it should win, else your biggest next door. Tap your own land first to choose.
 - **One-tap attack:** a white ring means you will probably win. A dashed ring means under 50%, and needs a second tap, with the chance shown for the whole road. Crowns within reach light up from anywhere on the map.
@@ -47,6 +47,21 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 - Lands and buttons are keyboard operable with names; reduced motion is respected.
 
 Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, CONTEXT-001, STATE-002, A11Y-002, A11Y-004, A11Y-009, AI-WORK-004.
+
+## Conquest, the deep game
+
+Asked for on 26 December 2026: Risk as a deep strategy game where choices matter and recklessness can, *sometimes*, bring you down, at the same pace. Crowns is unchanged beside it.
+
+- **Overreach is a gamble, not a crime.** New ground defends with one die for a round, and you win only by still holding enough lands when your turn comes back.
+- **Shape matters.** Only joined lands pay, so cutting a rival in two is a real move and a scattered grab earns nothing.
+- **Waiting is a choice.** Cards pay more the longer you hold them, but whoever knocks you out takes them.
+- **No choice blocks you.** Armies all move in unless you leave some behind; the move is optional. One tap still attacks.
+- **Ends:** the lands needed fall by one a round after a while.
+- Odds show under each target once you choose who attacks. A white die marks new ground; faded land is cut off.
+
+Simulated with 3 normal rivals, one of each temper, hold 28: about 12 rounds. Over 1,000 games each, careful play won 31% and reckless play 22%, where 25% is par. With a single rival the two are about even, as there is nobody to punish you while you are stretched.
+
+Tried and left out: cut-off armies starving and card values that grow all game (no gain in either), and rivals that weigh every risk (games never ended).
 
 ## How these rules were chosen
 

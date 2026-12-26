@@ -94,6 +94,13 @@ body {
 @keyframes bump { 40% { scale: 1.3; } }
 .badge { transform-box: fill-box; transform-origin: center; }
 
+.badge .die { display: none; }
+.badge.fresh .die { display: block; }
+.die rect { fill: #fff; stroke: var(--ink); stroke-width: 1.2; }
+.die circle { fill: var(--ink); }
+.badge .odds, .badge.from .odds { fill: #fff; font-size: 11px; stroke: var(--ink); stroke-width: 3; paint-order: stroke; }
+.land.cut { opacity: .5; }
+
 .convoy { fill: #fff; stroke: var(--ink); stroke-width: 1.6; }
 
 .arrow { fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
@@ -110,6 +117,7 @@ body {
 #players li { display: grid; grid-template-columns: 14px 44px 18px auto; gap: 5px; align-items: center; color: var(--text-2); }
 #players svg { width: 13px; height: 13px; fill: var(--c); }
 #players .n { text-align: right; font-variant-numeric: tabular-nums; }
+#players .card { width: 7px; height: 10px; fill: var(--text-2); margin-right: 2px; vertical-align: -1px; }
 #players .now { color: var(--text); font-weight: 700; }
 #players .close .n { color: var(--ink); background: #ffe27a; border-radius: 3px; padding-right: 2px; }
 #players .out { text-decoration: line-through; opacity: .6; }
@@ -148,6 +156,9 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .crown svg, svg.crown { display: inline; width: 16px; height: 13px; fill: #ffe27a; vertical-align: -1px; }
 .btn svg.crown { fill: var(--ink); }
 .btn.quiet { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.step { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; flex: none; }
+.step b { font-size: 24px; line-height: 1; }
+.step .btn { font-size: 24px; }
 .btn:active { filter: brightness(1.2); }
 .btn:disabled { opacity: .4; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
@@ -160,6 +171,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
   display: grid;
 }
 .panel { margin: auto; width: min(100%, 470px); display: grid; gap: 14px; }
+.panel .head { display: grid; grid-template-columns: 92px 1fr; align-items: center; }
 .panel:focus { outline: none; }
 .panel h1 { font-size: 46px; line-height: .9; font-weight: 700; }
 .panel p { font-size: 18px; max-width: 46ch; }

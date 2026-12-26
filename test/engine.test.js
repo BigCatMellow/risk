@@ -179,3 +179,122 @@ test('fighting through to a far-off land: route and odds match played-out games'
   }
   assert.ok(Math.abs(wins / 4000 - E.pathChance(setUp(1), path)) < 0.03, `${wins / 4000} vs ${E.pathChance(setUp(1), path)}`);
 });
+
+// --- Conquest -------------------------------------------------------------------
+const conquest = (mine, extra = {}) => board(mine, { mode: 'conquest', fresh: [], trail: null, move: null, lands: 28, steady: 10, traded: 0, ...extra });
+
+test('conquest: homes are dealt fairly and nobody starts with crowns', () => {
+  for (let n = 2; n <= 6; n++)
+    for (let seed = 0; seed < 8; seed++) {
+      const g = E.newGame({ mode: 'conquest', players: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, human: i === 0 })), seed });
+      const sizes = g.players.map((_, p) => E.landsOf(g, p).length);
+      assert.equal(sizes.reduce((a, b) => a + b), 42);
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+      assert.ok(g.armies.every((a) => a >= 1));
+      assert.deepEqual(g.crowns, []);
+      assert.equal(g.players[0].temper, undefined);
+      assert.ok(g.players.slice(1).every((p) => E.TEMPERS.includes(p.temper)));
+    }
+});
+
+test('conquest: a new land is weak until its owner plays again', () => {
+  const g = conquest({ japan: 30 }, { phase: 'attack' });
+  E.blitz(g, id('japan'), id('mongolia'));
+  E.occupy(g, 1);
+  assert.ok(E.isFresh(g, id('mongolia')));
+  assert.ok(E.winChance(5, 4, 1) > E.winChance(5, 4, 2));
+  assert.equal(E.chance(g, 5, id('mongolia')), E.winChance(5, 1, 1));
+  E.endTurn(g);
+  assert.ok(E.isFresh(g, id('mongolia')));
+  Object.assign(g, { turn: 2, phase: 'attack' });
+  E.endTurn(g);
+  assert.equal(g.turn, 0);
+  assert.ok(!E.isFresh(g, id('mongolia')));
+});
+
+test('conquest: odds shown for one-die defence match the dice', () => {
+  let won = 0;
+  const games = 4000;
+  for (let seed = 0; seed < games; seed++) {
+    const g = conquest({ japan: 5 }, { phase: 'attack', fresh: [id('mongolia')], seed: seed * 7919 });
+    g.armies[id('mongolia')] = 5;
+    if (E.blitz(g, id('japan'), id('mongolia')).captured) won++;
+  }
+  assert.ok(Math.abs(won / games - E.winChance(5, 5, 1)) < 0.03);
+});
+
+test('conquest: only the biggest joined group brings armies', () => {
+  const na = Object.fromEntries(CONTINENT_LANDS.na.map((t) => [LANDS[t].id, 1]));
+  const g = conquest({ ...na, japan: 1, siam: 1, congo: 1 });
+  assert.equal(E.supplied(g, 0).length, 9);
+  assert.equal(E.income(g, 0).total, 3 + 5); // 12 lands would have been 4
+});
+
+test('conquest: win by still holding enough lands when the turn comes back', () => {
+  const g = conquest({ japan: 1 }, { phase: 'attack' });
+  for (let t = 0; t < 28; t++) g.owner[t] = 0;
+  assert.ok(E.isClaiming(g, 0));
+  E.endTurn(g);
+  assert.notEqual(g.phase, 'over');
+  const loss = { ...structuredClone(g), turn: 2, phase: 'attack' };
+  loss.owner = loss.owner.map((o, t) => (t < 28 && t > 0 ? 0 : 2));
+  E.endTurn(loss);
+  assert.equal(loss.phase, 'reinforce');
+  Object.assign(g, { turn: 2, phase: 'attack' });
+  E.endTurn(g);
+  assert.deepEqual([g.phase, g.winner], ['over', 0]);
+});
+
+test('conquest: the lands needed fall by one a round, and nextGoal sees it coming', () => {
+  const g = conquest({ japan: 1 }, { round: 10 });
+  assert.equal(E.landGoal(g), 28);
+  assert.equal(E.nextGoal(g, 0), 27); // my next turn is in round 11
+  assert.equal(E.nextGoal(g, 1), 28);
+  g.round = 13;
+  assert.equal(E.landGoal(g), 25);
+});
+
+test('conquest: cards are cashed when you like, five at the latest', () => {
+  const g = conquest({ japan: 1 }, { pool: 3, lands: 42 }); // player 1 holds nearly everything here
+  assert.throws(() => E.cashIn(g), /3 cards/);
+  g.players[0].cards = 4;
+  E.cashIn(g);
+  assert.deepEqual([g.pool, g.players[0].cards], [13, 0]);
+  Object.assign(g, { phase: 'attack' });
+  g.players[1].cards = 6;
+  const base = E.income(g, 1).total;
+  E.endTurn(g);
+  assert.deepEqual([g.pool, g.players[1].cards], [base + 15, 1]);
+});
+
+test('conquest: leaving armies behind and the one move keep every army', () => {
+  const g = conquest({ japan: 30, kamchatka: 1 }, { phase: 'attack' });
+  E.blitz(g, id('japan'), id('mongolia'));
+  E.occupy(g, g.occupy.max);
+  const all = total(g);
+  E.leave(g, 5);
+  assert.equal(g.armies[id('japan')], 5);
+  assert.throws(() => E.leave(g, 0));
+  E.fortify(g, id('mongolia'), id('kamchatka'), 6);
+  E.fortify(g, id('mongolia'), id('kamchatka'), 4); // change of mind
+  assert.equal(g.armies[id('kamchatka')], 5);
+  assert.equal(total(g), all);
+  assert.throws(() => E.fortify(g, id('japan'), id('kamchatka'), 1), /One move/);
+  assert.throws(() => E.blitz(g, id('kamchatka'), id('irkutsk')), /Not attacking/);
+  E.undoFortify(g);
+  assert.equal(g.armies[id('kamchatka')], 1);
+  assert.equal(total(g), all);
+});
+
+test('conquest: computer games finish at every size and length', () => {
+  for (let n = 2; n <= 6; n++)
+    for (const [lands, steady] of [[24, 6], [28, 10], [34, 14]])
+      for (const level of ['easy', 'normal']) {
+        const g = E.newGame({ mode: 'conquest', lands, steady, seed: n * lands, players: Array.from({ length: n }, () => ({ level })) });
+        while (g.phase !== 'over') {
+          aiStep(g);
+          assert.ok(g.phase === 'occupy' || g.armies.every((a) => a >= 1));
+          assert.ok(g.round < 50);
+        }
+      }
+});
