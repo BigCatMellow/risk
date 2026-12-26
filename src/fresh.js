@@ -4,6 +4,8 @@
 const KEY = 'risk.files';
 
 export async function refreshIfStale() {
+  let busy = false;
+  addEventListener('pointerdown', () => (busy = true), { once: true, capture: true });
   try {
     const own = performance
       .getEntriesByType('resource')
@@ -21,6 +23,7 @@ export async function refreshIfStale() {
       }),
     );
     if (tags.includes(null)) return;
+    if (busy) return; // already playing: never reload mid-tap, try again next time
     const now = JSON.stringify(tags);
     const before = localStorage.getItem(KEY);
     localStorage.setItem(KEY, now);
