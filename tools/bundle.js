@@ -7,7 +7,7 @@ const js = await pack('src/main.js', { format: 'iife' });
 const css = await pack('styles.css', { loader: { '.woff2': 'dataurl' } });
 const html = readFileSync('index.html', 'utf8')
   .replace(/<link rel="(manifest|icon)".*\n/g, '')
-  .replace('<title>Risk</title>', '<title>Risk</title>\n<meta name="claude:search" content="A turn-based world conquest board game against computer players. Hold crown lands to score points, first to 12 wins. Tap to place armies and attack with dice on a simple colourful world map. Made for a phone held sideways. Classic Risk, strategy, war game.">')
+  .replace('<title>Risk</title>', '<title>Risk</title>\n<meta name="claude:search" content="A turn-based world conquest board game against computer players. Hold crown lands to score points, first to the score you pick wins. Tap to place armies and attack with dice on a simple colourful world map. Made for a phone held sideways. Classic Risk, strategy, war game.">')
   .replace('<link rel="stylesheet" href="styles.css">', () => `<style>${css}</style>`)
   .replace('<script type="module" src="src/main.js"></script>', () => `<script>${js.replaceAll('</script', '<\\/script')}</script>`);
 mkdirSync('dist', { recursive: true });

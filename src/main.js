@@ -10,7 +10,7 @@ const ME = 0;
 const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
 const SAVE = 'risk.save';
 const PREFS = 'risk.prefs';
-const GOAL = 12; // crown points to win
+const GOALS = [[12, '12, quick'], [20, '20'], [30, '30, long']]; // crown points to win
 
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -368,20 +368,21 @@ function radios(field, label, options, chosen) {
     .join('')}</div></fieldset>`;
 }
 
-const RULE = `Hold crowns ${CROWNLET}. Each one scores a point when you end your turn. First to ${GOAL} wins, on the spot if a captured crown gets you there.`;
-const DEFAULTS = { rivals: 3, level: 'normal' };
+const rule = (goal) => `Hold crowns ${CROWNLET}. Each one scores a point when you end your turn. First to ${goal} wins.`;
+const DEFAULTS = { rivals: 3, level: 'normal', points: 20 };
 function showSetup(canClose) {
   const p = { ...DEFAULTS, ...store.get(PREFS) };
   openSheet(
     `<h1 id="sheet-title">Risk</h1>
-    <p>${RULE}</p>
+    <p>${rule('the score you pick')}</p>
     ${radios('rivals', 'Opponents', [1, 2, 3, 4, 5].map((n) => [n, n]), p.rivals)}
     ${radios('level', 'Skill', [['easy', 'Easy'], ['normal', 'Normal']], p.level)}
+    ${radios('points', 'Play to', GOALS, p.points)}
     <div class="row">${canClose ? sheetBtn('close', 'Back', 'quiet') : ''}${sheetBtn('start', 'Start game', 'go')}</div>`,
     {
       start() {
         const read = (f) => $('sheet').querySelector(`[name=${f}]:checked`).value;
-        const prefs = { rivals: +read('rivals'), level: read('level') };
+        const prefs = { rivals: +read('rivals'), level: read('level'), points: +read('points') };
         store.set(PREFS, prefs);
         start(prefs);
       },
@@ -396,7 +397,7 @@ function showMenu() {
   openSheet(
     `<h1 id="sheet-title">Paused</h1>
     <ul>
-      <li>${RULE}</li>
+      <li>${rule(g.crownGoal)} Take the crown that gets you there and you win on the spot.</li>
       <li><strong>Place:</strong> tap your lands and armies split between them. Lands, continents and every third card bring more.</li>
       <li><strong>Attack:</strong> tap any enemy, near or far. Each battle is rolled three times and the middle result counts. A dashed ring means poor odds, so it asks for a second tap.</li>
       <li><strong>End turn:</strong> armies with no enemy beside them march to the front.</li>
@@ -439,10 +440,10 @@ function finish(last = '') {
 
 // --- Start -------------------------------------------------------------------------------------
 const playAgain = () => start({ ...DEFAULTS, ...store.get(PREFS) });
-function deal({ rivals, level }) {
+function deal({ rivals, level, points }) {
   return E.newGame({
     players: Array.from({ length: rivals + 1 }, (_, i) => ({ name: NAMES[i], level })),
-    crowns: GOAL,
+    crowns: points,
   });
 }
 function start(prefs) {
@@ -467,7 +468,7 @@ if (saved?.v === 2) {
   resume();
 } else {
   // Show a dealt board behind the set-up sheet, without saving it.
-  g = deal({ rivals: 3, level: 'normal' });
+  g = deal(DEFAULTS);
   ui = freshUi();
   update();
   store.set(SAVE, null);

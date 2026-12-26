@@ -1,9 +1,10 @@
 // Plays computer-only games to check balance and length.
-//   npm run simulate -- [games]
+//   npm run simulate -- [games] [points to win]
 import { newGame, isClosing, crownsOf } from '../src/engine.js';
 import { aiStep } from '../src/ai.js';
 
 const games = Number(process.argv[2] ?? 200);
+const crowns = Number(process.argv[3] ?? 20);
 for (const [label, levels] of [
   ['2 normal', Array(2).fill('normal')],
   ['3 normal', Array(3).fill('normal')],
@@ -21,7 +22,7 @@ for (const [label, levels] of [
   let behind = 0; // winner was not leading on points (now + next turn) halfway through
   let gap = 0; // points between first and second
   for (let s = 0; s < games; s++) {
-    const g = newGame({ players: levels.map((level, i) => ({ name: `P${i}`, level })), seed: s * 7919 });
+    const g = newGame({ players: levels.map((level, i) => ({ name: `P${i}`, level })), crowns, seed: s * 7919 });
     const closing = new Set();
     const history = [];
     let turn = g.turn;

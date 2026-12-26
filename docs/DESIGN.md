@@ -33,7 +33,7 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
 - **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
-- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
+- **Goal:** crowns mark the few lands that matter. Points only go up, so a game always ends. You choose 12, 20 or 30 points at set-up: about 7, 11 or 16 rounds with 4 players in simulation. 20 is the default, because 12 was fun but over too soon in real play. Winning by a captured crown is immediate. The rail warns about every rival who can win and says what to take.
 - **A turn is one screen.** Tap your lands and this turn's armies split evenly between them; tap one again to drop it; the first battle fixes them. Tap an enemy without placing and every army joins that attack.
 - **Who attacks:** a land you just armed and the army pushing on from it, else one that is not a crown if it should win, else your biggest next door. Tap your own land first to choose.
 - **One-tap attack:** a white ring means you will probably win. A dashed ring means under 50%, and needs a second tap, with the chance shown for the whole road. Crowns within reach light up from anywhere on the map.
