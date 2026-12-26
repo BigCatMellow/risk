@@ -146,6 +146,7 @@ function fight(from, to, goingOn) {
   }
   navigator.vibrate?.(30);
   if (g.phase === 'over') {
+    ui.note = `Took ${name(to)}.`;
     finish();
     return true;
   }

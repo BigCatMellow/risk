@@ -70,7 +70,7 @@ export function newGame({ players, crowns = 12, seed = (Math.random() * 2 ** 32)
 }
 
 const GUARD = 3; // armies that stay behind on a crown land when the rest move on
-const GARRISON = 5; // armies a crown land starts with, taken from its owner's other lands
+const GARRISON = 7; // armies a crown land starts with, taken from its owner's other lands
 
 /** Steps between lands by land borders and sea lanes. */
 const STEPS = LANDS.map((_, s) => {
@@ -128,7 +128,7 @@ export function income(g, p) {
 
 export const enemiesNear = (g, t) => NEIGHBOURS[t].filter((n) => g.owner[n] !== g.owner[t]);
 /** How many of the armies left after a win move in: all but one, or all but 3 out of a crown land. */
-const movers = (g, from, left) => Math.max(Math.min(3, left - 1), left - (g.crowns.includes(from) ? GUARD : 1));
+const movers = (g, from, left) => Math.max(1, left - (g.crowns.includes(from) ? GUARD : 1));
 export const advance = (g) => movers(g, g.occupy.from, g.armies[g.occupy.from]);
 export const canAttackFrom = (g, t) => g.owner[t] === g.turn && g.armies[t] > 1 && enemiesNear(g, t).length > 0;
 
@@ -204,7 +204,7 @@ function capture(g, from, to, result) {
   g.captured = true;
   result.captured = true;
   const max = g.armies[from] - 1;
-  g.occupy = { from, to, min: Math.min(3, max), max };
+  g.occupy = { from, to, min: 1, max };
   g.phase = 'occupy';
   if (!g.owner.includes(loser)) {
     result.eliminated = loser;

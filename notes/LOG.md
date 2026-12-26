@@ -71,3 +71,15 @@ Times are play.mjs estimates (1.3 s a tap plus watching), so they leave out thin
 1. **Rivals lean towards the crowns of whoever is ahead** (you or each other; nobody while it is a tie). Simulated 4 players, 300 to 400 games: winner was behind at half-time in 45% of games (was 37%), won by 2.9 (was 3.4), same length. First player 26% without any head start, so extra starting armies are now only for 2 and 3 players.
    - *Thrown away:* "taking a crown steals a point". 80% of last stands foiled and longer games (p90 11, max 14) for less drama than option 1. *Thrown away:* first to 15. One or two rounds longer (median 8, p90 10), no closer.
 2. The warning counts properly: "Take 2 of Quebec, Japan, Madagascar."
+
+## Play 6: rivals chase the leader
+**Won in R7: 12, 11, 10, 4. 23 taps, 0.9 min.** Best game so far.
+- *Exciting:* 9, 10, 11 with everyone one turn from winning. "Green wins next turn! Take 2 of Ontario, Argentina." The same two crowns would win it for *me*. One tap on Ontario, one tap on Argentina: the army fought through Western US, Central America, Venezuela and Peru and took Argentina with 2 left. I did not know until the last battle.
+- *Exciting:* R5, three different crowns lit up for my 10 armies. A real choice (hurt Green, hurt Blue, or safest), asked in one glance.
+- *Annoyed:* **my crown was taken before my first turn.** I was dealt last place and started on 0 with nothing. No fault of mine and bad manners from a game.
+- *Bug:* the winning note said "Took Peru", the land before the winning one.
+- *Bug:* attacking out of a crown with 3 left moved 2 of them, so "3 stay on guard" was not always true. (Fixed mid-game.)
+
+### Changed after play 6: small
+1. **Crown lands start with 7 armies, not 5** (moved from the owner's other lands). Crowns lost before their owner's first turn, 4 players, 300 simulated games: 0.30 a game became 0.00. Length, closeness and seat balance unchanged. 8 and 9 made going first in 1 v 1 worse (62%, 68%).
+2. Both bugs above.

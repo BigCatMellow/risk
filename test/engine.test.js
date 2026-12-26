@@ -99,12 +99,12 @@ test('crowns: score as the turn ends, and the one that reaches the goal wins at 
   assert.ok(g.armies.every((n) => n > 0));
 });
 
-test('crowns: one each (two each for 2 players), 5 armies or more, spread out', () => {
+test('crowns: one each (two each for 2 players), 7 armies or more, spread out', () => {
   for (let s = 0; s < 60; s++) {
     const n = 2 + (s % 5);
     const g = game(n, s);
     g.players.forEach((_, p) => assert.equal(E.crownsOf(g, p).length, n === 2 ? 2 : 1));
-    assert.ok(g.crowns.every((c) => g.armies[c] >= 5));
+    assert.ok(g.crowns.every((c) => g.armies[c] >= 7));
     if (n < 5) g.crowns.forEach((a) => g.crowns.forEach((b) => assert.ok(!NEIGHBOURS[a].includes(b))));
   }
 });
