@@ -44,9 +44,12 @@ function choices() {
   if (!myTurn()) return { can: new Set() };
   const mine = E.landsOf(g, ME);
   const from = ui.from;
-  const can = new Set((from === null ? mine.filter(ready) : [from]).flatMap((t) => E.enemiesNear(g, t)));
-  const risky = new Set([...can].filter((t) => !goodOdds(from ?? strongest(t), t)));
-  return { can, risky, tap: new Set([...can, ...(placing() ? mine : mine.filter(ready))]), strict: true, from, picked: placing() ? ui.spread : [], to: ui.sure };
+  // Next-door enemies, and any crown you would probably reach.
+  const near = new Set((from === null ? mine.filter(ready) : [from]).flatMap((t) => E.enemiesNear(g, t)));
+  const crowns = g.crowns.filter((t) => g.owner[t] !== ME && plan(t)?.odds >= 0.5);
+  const can = new Set([...near, ...crowns]);
+  const risky = new Set([...near].filter((t) => plan(t).odds < 0.5));
+  return { can, risky, tap: new Set(LANDS.keys()), strict: true, from, picked: placing() ? ui.spread : [], to: ui.sure };
 }
 
 function press(t) {
@@ -81,30 +84,50 @@ function showReach() {
   if (ui.from !== null) map.reveal([ui.from, ...E.enemiesNear(g, ui.from)]);
 }
 
+/** How to take an enemy land: { path, odds }. Straight from next door if you can, or fighting through. */
+function plan(t, from = ui.from) {
+  const next = from !== null ? (NEIGHBOURS[from].includes(t) ? from : undefined) : strongest(t);
+  const path = next !== undefined ? [next, t] : E.pathTo(g, ME, t, g.pool, from)?.path;
+  return path ? { path, odds: E.pathChance(g, path, g.pool) } : null;
+}
 /** Your biggest army beside an enemy land, if any can attack it. */
 const strongest = (t) => NEIGHBOURS[t].filter((n) => g.owner[n] === g.turn && ready(n)).sort((a, b) => g.armies[b] - g.armies[a])[0];
-const chance = (from, to) => E.winChance(g.armies[from] + g.pool, g.armies[to]);
-const goodOdds = (from, to) => chance(from, to) >= 0.5;
-const percent = (from, to) => {
-  const odds = Math.round(chance(from, to) * 100);
-  return `${odds > 99 ? 'Over 99' : odds < 1 ? 'Under 1' : odds}%`;
+const percent = (odds) => {
+  const n = Math.round(odds * 100);
+  return `${n > 99 ? 'Over 99' : n < 1 ? 'Under 1' : n}%`;
 };
 
-/** One tap, one battle: fight to the end and move in without asking. */
-function rush(from, to) {
-  const sure = ui.sure === to;
+/** One tap, one attack: fight to the end, or all the way to a land further off, moving in without asking. */
+async function rush({ path, odds }) {
+  const goal = path.at(-1);
+  const sure = ui.sure === goal;
   ui.sure = null;
-  if (!goodOdds(from, to) && !sure) {
-    ui.sure = to;
-    ui.note = `${name(to)}: ${percent(from, to)} to win. Tap again to attack anyway.`;
+  if (odds < 0.5 && !sure) {
+    ui.sure = goal;
+    ui.note = `${name(goal)}: ${percent(odds)} to win. Tap again to attack anyway.`;
     return;
   }
   if (placing()) {
     // Nothing placed yet: every army joins this attack.
-    if (g.pool) E.place(g, from, g.pool);
+    if (g.pool) E.place(g, path[0], g.pool);
     E.startAttack(g);
     ui.spread = [];
   }
+  const mine = run;
+  for (let i = 1; i < path.length; i++) {
+    if (i > 1) {
+      tapAt = readyAt = performance.now() + STEP + 100;
+      update();
+      await wait(STEP);
+      if (mine !== run) return;
+    }
+    if (!fight(path[i - 1], path[i], path[i + 1] !== undefined) || g.phase === 'over') break;
+  }
+  if (path.length > 2) update();
+}
+const STEP = 260; // ms between battles on the way to a far-off land
+
+function fight(from, to, goingOn) {
   const r = E.blitz(g, from, to);
   map.loss(from, r.lostA);
   map.loss(to, r.lostD);
@@ -117,23 +140,29 @@ function rush(from, to) {
     update();
   }, 900);
   const cost = `Lost ${r.lostA}, killed ${r.lostD}.`;
-  if (!r.captured) return void (ui.note = `${name(to)} held. ${cost}`);
+  if (!r.captured) {
+    ui.note = `${name(to)} held. ${cost}`;
+    return false;
+  }
   navigator.vibrate?.(30);
-  if (g.phase === 'over') return finish();
+  if (g.phase === 'over') {
+    finish();
+    return true;
+  }
   // The army moves on, unless the only enemies left are behind it.
-  const stay = !E.enemiesNear(g, to).length && E.enemiesNear(g, from).length;
+  const stay = !goingOn && !E.enemiesNear(g, to).length && E.enemiesNear(g, from).length;
   const n = E.advance(g);
   E.occupy(g, stay ? g.occupy.min : n);
   ui.note = `Took ${name(to)}. ${cost}${r.eliminated !== null ? ` ${g.players[r.eliminated].name} is out! You take their cards.` : ''}`;
   map.reveal([to, ...E.enemiesNear(g, to)]);
+  return true;
 }
 
 function pressEnemy(t) {
-  const from = ui.from !== null && NEIGHBOURS[ui.from].includes(t) ? ui.from : strongest(t);
-  if (from === undefined) {
-    ui.from = null;
-    ui.note = `You can't reach ${name(t)} yet.`;
-  } else rush(from, t);
+  const way = plan(t) ?? plan(t, null);
+  ui.from = null;
+  if (way) rush(way);
+  else ui.note = `You can't reach ${name(t)} now.`;
 }
 
 // --- Buttons -----------------------------------------------------------------------
@@ -181,7 +210,12 @@ const CONVOY = 550; // ms to watch your own supply arrive
 function warning() {
   const rivals = g.players.filter((p, i) => i !== ME && p.alive);
   const sure = rivals.find((p) => E.isClosing(g, g.players.indexOf(p)));
-  if (sure) return `${sure.name} wins next turn! Take ${E.crownsOf(g, g.players.indexOf(sure)).map(name).join(' or ')}.`;
+  if (sure) {
+    const crowns = E.crownsOf(g, g.players.indexOf(sure));
+    const spare = sure.score + crowns.length - g.crownGoal; // crowns they can lose and still win
+    const which = spare >= crowns.length ? '' : ` Take ${spare ? `${spare + 1} of ` : ''}${crowns.map(name).join(spare ? ', ' : ' or ')}.`;
+    return `${sure.name} wins next turn!${which}`;
+  }
   const close = rivals.filter((p) => oneOff(p));
   return close.length ? `${close.map((p) => p.name).join(' and ')} can win by taking one more crown.` : '';
 }

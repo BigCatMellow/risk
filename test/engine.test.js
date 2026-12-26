@@ -36,7 +36,7 @@ test('set-up deals every land and the right number of armies', () => {
       assert.ok(Math.abs(lands.length - 42 / n) < 1);
       const extra = lands.reduce((s, t) => s + g.armies[t], 0) - E.START_ARMIES[n];
       const late = (p - g.first + n) % n; // later players start with more
-      assert.ok(late ? extra >= late : extra === 0);
+      assert.equal(extra, late * ({ 2: 6, 3: 2 }[n] ?? 0));
     }
   }
 });
@@ -157,3 +157,25 @@ test('computer games stay legal and finish; saves replay identically', () => {
   }
 });
 
+
+test('fighting through to a far-off land: route and odds match played-out games', () => {
+  const setUp = (seed) => {
+    const g = board({ japan: 12, brazil: 1 }, { phase: 'attack', seed, crowns: [id('japan')] });
+    g.armies[id('china')] = 3;
+    g.armies[id('kamchatka')] = 5;
+    return g;
+  };
+  const { path } = E.pathTo(setUp(1), 0, id('china'));
+  assert.deepEqual(path.map((t) => LANDS[t].id), ['japan', 'mongolia', 'china']);
+  let wins = 0;
+  for (let s = 0; s < 4000; s++) {
+    const g = setUp(s * 1000003);
+    const won = path.slice(1).every((to, i) => {
+      if (g.armies[path[i]] < 2 || !E.blitz(g, path[i], to).captured) return false;
+      E.occupy(g, E.advance(g));
+      return true;
+    });
+    if (won) wins++;
+  }
+  assert.ok(Math.abs(wins / 4000 - E.pathChance(setUp(1), path)) < 0.03, `${wins / 4000} vs ${E.pathChance(setUp(1), path)}`);
+});

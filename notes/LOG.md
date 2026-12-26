@@ -47,3 +47,27 @@ Times are play.mjs estimates (1.3 s a tap plus watching), so they leave out thin
 2. **Warnings:** "Gold can win by taking one more crown", "Gold wins next turn! Take Japan or Madagascar", score lit up in the list. The winning move stays on screen 1.3 s before the result, which names it.
 3. Crown lands send all but 3 to the front. Rivals stop attacking out of their own crowns with nothing left to guard them.
 - Going first: this made 1 v 1 worse (88% to the first player in simulation; untouched game 69%). Later players now start with a few extra armies on their crowns: 6 in 1 v 1, 2 a seat with three, 1 a seat otherwise. Now 58% / 34% / 25% / 18% / 17% for 2 to 6 players.
+
+## Play 4: middle-of-three battles, warnings
+**Won in R7, 12 to 9, 7, 7. 33 taps, 1.1 min.**
+- *Exciting:* 8, 7, 6, 6 after five rounds. In R4 I split 11 armies between Greenland and the Middle East in two taps and took two crowns in three more (+3). Everyone answered and I was back to one. Taking all of Australia on turn one took four taps.
+- *Knew who would win:* start of R7: 10 points, one crown held, 15 armies beside another. One tap and it was over. Good ending for me, but the rivals had just let me have it.
+- *Dice:* two losses that hurt (Peru 5 v 3, Northwest Territory 9 v 6) but both were fights I knew I could lose. Nothing felt robbed.
+- *Annoyed:* "Middle East, East Africa, South Africa" is three taps for one thought: *take that crown*. And I counted steps on the map each turn to see which crown I could reach.
+- *Bored:* a little, on turns with 5 armies and no crown within reach: ringed 1-army lands all over that do not matter.
+- *Confused:* rivals did not react to me sitting one crown from winning, though the game warns me when they are.
+
+### Changed after play 4: tap the crown you want
+1. **Tap any enemy land, near or far.** Your army takes the cheapest road there, fighting each land on the way, a quarter of a second a battle. Crowns you would probably reach this turn light up from anywhere on the map. Under 50% it asks for a second tap and shows the true chance for the *whole* road (worked out exactly and checked against 4,000 played-out runs).
+2. Rivals now go for whoever is one crown from winning, as the game already told me to do.
+
+## Play 5: far-off attacks
+**Lost in R6: Green 12, then 5, 4, 4. 26 taps, 0.9 min.**
+- *Liked:* one tap took Alaska's end of the map or Japan; the lit crowns answer "what can I do this turn?" before I ask. Seeing "Madagascar: 36%" stopped me doing something silly.
+- *Bored:* I lost my only crown in R1 and was on 1 or 2 points until R5. Green had 7 and two crowns by then and I **knew it was over two rounds early**. Quick to lose, at least. The rivals had fed Green too: Gold was knocked out.
+- *Confused, and a bug:* "Green wins next turn! Take Quebec or Japan or Madagascar." Green had 10 and three crowns: taking one would not have stopped them. I needed two.
+
+### Changed after play 5: catch the leader
+1. **Rivals lean towards the crowns of whoever is ahead** (you or each other; nobody while it is a tie). Simulated 4 players, 300 to 400 games: winner was behind at half-time in 45% of games (was 37%), won by 2.9 (was 3.4), same length. First player 26% without any head start, so extra starting armies are now only for 2 and 3 players.
+   - *Thrown away:* "taking a crown steals a point". 80% of last stands foiled and longer games (p90 11, max 14) for less drama than option 1. *Thrown away:* first to 15. One or two rounds longer (median 8, p90 10), no closer.
+2. The warning counts properly: "Take 2 of Quebec, Japan, Madagascar."

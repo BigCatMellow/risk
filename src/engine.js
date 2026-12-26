@@ -59,8 +59,8 @@ export function newGame({ players, crowns = 12, seed = (Math.random() * 2 ** 32)
   setCrowns(g);
   g.turn = pick(g, count);
   g.first = g.turn;
-  // Going later is a handicap, so later players start with more armies guarding their crowns.
-  const late = { 2: 6, 3: 2 }[count] ?? 1; // tuned with npm run simulate
+  // With 2 or 3 players going later is a handicap, so they start with more armies on their crowns.
+  const late = { 2: 6, 3: 2 }[count] ?? 0; // tuned with npm run simulate
   g.players.forEach((_, p) => {
     const crowns = crownsOf(g, p);
     for (let i = ((p - g.first + count) % count) * late; i > 0; i--) g.armies[crowns[i % crowns.length]]++;
@@ -127,8 +127,9 @@ export function income(g, p) {
 }
 
 export const enemiesNear = (g, t) => NEIGHBOURS[t].filter((n) => g.owner[n] !== g.owner[t]);
-/** How many armies move into a land just taken: all of them, but 3 stay to guard a crown. */
-export const advance = (g) => Math.max(g.occupy.min, g.occupy.max - (g.crowns.includes(g.occupy.from) ? GUARD - 1 : 0));
+/** How many of the armies left after a win move in: all but one, or all but 3 out of a crown land. */
+const movers = (g, from, left) => Math.max(Math.min(3, left - 1), left - (g.crowns.includes(from) ? GUARD : 1));
+export const advance = (g) => movers(g, g.occupy.from, g.armies[g.occupy.from]);
 export const canAttackFrom = (g, t) => g.owner[t] === g.turn && g.armies[t] > 1 && enemiesNear(g, t).length > 0;
 
 /** Every land reachable from t through its owner's own lands. */
@@ -313,23 +314,100 @@ for (let a = 1; a <= 3; a++)
     rollOdds[`${a}${d}`] = byLoss;
   }
 
-const CAP = 60;
-const odds = Array.from({ length: CAP + 1 }, () => new Float64Array(CAP + 1));
-for (let a = 1; a <= CAP; a++) {
-  odds[a][0] = 1;
-  for (let d = 1; d <= CAP; d++) {
-    if (a === 1) continue;
-    const A = Math.min(3, a - 1);
-    const D = Math.min(2, d);
-    const lost = rollOdds[`${A}${D}`];
+/**
+ * How one battle can end, as chances by margin (attackers left minus defenders
+ * left, plus d so that it starts at 0). A win leaves a margin of 2 or more.
+ */
+const battles = new Map();
+function endings(a, d) {
+  const key = a * 1000 + d;
+  let out = battles.get(key);
+  if (out) return out;
+  out = new Float64Array(a + d + 1);
+  if (a === 1 || d === 0) out[a] = 1; // margin a - d, plus d
+  else {
+    const [A, D] = [Math.min(3, a - 1), Math.min(2, d)];
     const pairs = Math.min(A, D);
-    for (let k = 0; k <= pairs; k++) odds[a][d] += lost[k] * odds[Math.max(1, a - k)][d - (pairs - k)];
+    for (let k = 0; k <= pairs; k++) {
+      const lostD = pairs - k;
+      endings(a - k, d - lostD).forEach((p, i) => { out[i + lostD] += rollOdds[`${A}${D}`][k] * p; });
+    }
   }
+  battles.set(key, out);
+  return out;
 }
 
-/** Chance that blitzing with `a` armies takes a land held by `d`. */
+/** The same for the middle one of three battles. */
+const middles = new Map();
+function middle(a, d) {
+  const key = a * 1000 + d;
+  let out = middles.get(key);
+  if (out) return out;
+  const upTo = (s) => s * s * (3 - 2 * s); // chance that two of the three are this low
+  let sum = 0;
+  out = endings(a, d).map((p) => {
+    const before = upTo(sum);
+    sum = Math.min(1, sum + p);
+    return upTo(sum) - before;
+  });
+  middles.set(key, out);
+  return out;
+}
+
+const chances = new Map();
+/** Chance that an attack with `a` armies takes a land held by `d`. */
 export function winChance(a, d) {
-  const scale = Math.max(a, d) > CAP ? CAP / Math.max(a, d) : 1;
-  const p = odds[Math.max(1, Math.round(a * scale))][Math.max(1, Math.round(d * scale))];
-  return p * p * (3 - 2 * p); // win at least two of the three battles
+  const key = a * 1000 + d;
+  if (!chances.has(key)) chances.set(key, middle(a, d).reduce((n, p, i) => (i - d >= 2 ? n + p : n), 0));
+  return chances.get(key);
+}
+
+/** Chance of fighting all the way along a path that starts on your land with `extra` more armies. */
+export function pathChance(g, path, extra = 0) {
+  let at = new Map([[g.armies[path[0]] + extra, 1]]); // armies ready to go on: chance
+  for (let i = 1; i < path.length; i++) {
+    const d = g.armies[path[i]];
+    const next = new Map();
+    for (const [a, p] of at) {
+      if (a < 2) continue;
+      middle(a, d).forEach((q, k) => {
+        if (k - d < 2) return;
+        const n = movers(g, path[i - 1], k - d);
+        next.set(n, (next.get(n) ?? 0) + p * q);
+      });
+    }
+    at = next;
+  }
+  return [...at.values()].reduce((x, y) => x + y, 0);
+}
+
+/**
+ * The cheapest way to fight through to an enemy land: { path, spare }, from one of
+ * p's lands (or only from `start`). spare = armies expected to be left at the end.
+ */
+export function pathTo(g, p, target, extra = 0, start = null) {
+  const toll = (t) => g.armies[t] * 0.9 + 1;
+  const cost = new Map([[target, toll(target)]]);
+  const next = new Map([[target, null]]);
+  const open = new Set([target]);
+  let best = null;
+  while (open.size) {
+    const t = [...open].reduce((a, b) => (cost.get(b) < cost.get(a) ? b : a));
+    open.delete(t);
+    for (const n of NEIGHBOURS[t]) {
+      if (g.owner[n] === p) {
+        if ((start !== null && n !== start) || g.armies[n] + extra < 2) continue;
+        const spare = g.armies[n] - 1 + extra - cost.get(t) - (g.crowns.includes(n) ? GUARD - 1 : 0);
+        if (best && spare <= best.spare) continue;
+        const path = [n];
+        for (let s = t; s !== null; s = next.get(s)) path.push(s);
+        best = { path, spare };
+      } else if (cost.get(t) + toll(n) < (cost.get(n) ?? Infinity)) {
+        cost.set(n, cost.get(t) + toll(n));
+        next.set(n, t);
+        open.add(n);
+      }
+    }
+  }
+  return best;
 }

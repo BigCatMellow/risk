@@ -87,6 +87,8 @@ body {
 .badge text { fill: var(--text); font-weight: 700; font-size: 12.5px; text-anchor: middle; }
 .badge .crown { display: none; fill: #ffe27a; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; }
 .badge.royal .crown { display: block; }
+.badge.can:not(.risky) .crown { animation: beckon 1.2s ease-in-out infinite; }
+@keyframes beckon { 50% { fill: #fff; stroke-width: 3.5; } }
 #players .crown { display: inline; width: 13px; height: 12px; fill: #ffe27a; stroke: none; vertical-align: -1px; }
 .badge.bump { animation: bump .22s; }
 @keyframes bump { 40% { scale: 1.3; } }

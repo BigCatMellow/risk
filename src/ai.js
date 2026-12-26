@@ -1,6 +1,6 @@
 // Computer opponents. aiStep() makes one move and reports it so the screen can
 // animate each step; call it until the turn passes on.
-import { CONTINENTS, CONTINENT_LANDS, LANDS, NEIGHBOURS } from './world.js';
+import { CONTINENTS, CONTINENT_LANDS, LANDS } from './world.js';
 import * as E from './engine.js';
 
 const continentOf = (t) => LANDS[t].continent;
@@ -30,35 +30,19 @@ function crownMarch(g, p, extra = 0) {
   // Rivals about to win, soonest first.
   const n = g.players.length;
   const rival = Array.from({ length: n - 1 }, (_, i) => (p + 1 + i) % n).find((q) => E.isClosing(g, q)) ?? -1;
+  // Someone one crown short: weaken them if it is likely to work.
+  const near = rival < 0 && g.players.findIndex((q, i) => i !== p && q.alive && q.score + E.crownsOf(g, i).length + 1 >= g.crownGoal);
+  const worth = g.players.map((q, i) => (i === p || !q.alive ? -1 : q.score + E.crownsOf(g, i).length));
+  const top = Math.max(...worth);
+  const leader = worth.filter((w) => w === top).length === 1 ? worth.indexOf(top) : -1;
   const winning = g.players[p].score + E.crownsOf(g, p).length + 1 >= g.crownGoal;
   const targets = g.crowns.filter((t) => (rival >= 0 && !winning ? g.owner[t] === rival : g.owner[t] !== p));
   let best = null;
   for (const crown of targets) {
-    // Work outwards from the crown through enemy lands until we meet our own.
-    const cost = new Map([[crown, g.armies[crown] * 0.9 + 1]]);
-    const next = new Map([[crown, null]]);
-    const open = new Set([crown]);
-    while (open.size) {
-      const t = [...open].reduce((a, b) => (cost.get(b) < cost.get(a) ? b : a));
-      open.delete(t);
-      for (const n of NEIGHBOURS[t]) {
-        if (g.owner[n] === p) {
-          const spare = g.armies[n] - 1 + extra - cost.get(t) - (g.crowns.includes(n) ? 3 : 0);
-          if (!best || spare > best.spare) {
-            const path = [n];
-            for (let s = t; s !== null; s = next.get(s)) path.push(s);
-            best = { path, spare };
-          }
-          continue;
-        }
-        const c = cost.get(t) + g.armies[n] * 0.9 + 1;
-        if (c < (cost.get(n) ?? Infinity)) {
-          cost.set(n, c);
-          next.set(n, t);
-          open.add(n);
-        }
-      }
-    }
+    const way = E.pathTo(g, p, crown, extra);
+    if (way && g.owner[crown] === near) way.spare += 2; // worth stretching for
+    if (way && g.owner[crown] === leader) way.spare += 2; // everyone picks on the leader
+    if (way && (!best || way.spare > best.spare)) best = way;
   }
   if (!best) return null;
   // Stopping a rival who is about to win is worth any gamble.
