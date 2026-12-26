@@ -13,6 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
+export const CROWN = 'M-9 5.5-11-5.5-4.5-1.5 0-8 4.5-1.5 11-5.5 9 5.5Z';
 const LABEL_AT = { na: [214, 150], sa: [262, 262], eu: [290, 40], af: [410, 226], as: [553, 188], au: [452, 276] };
 
 const node = (tag, attrs = {}, parent) => {
@@ -28,10 +29,10 @@ const TOKEN = 20; // px around an army token that always means its land
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /**
- * onPress(land) fires on release, onHold(land) repeats while held,
+ * onPress(land) fires on release,
  * onZoom(zoomed) fires when the view changes between whole map and close up.
  */
-export function createMap(svg, { onPress, onHold, onZoom }) {
+export function createMap(svg, { onPress, onZoom }) {
   const lanes = node('g', {}, svg);
   for (const [a, b] of LANES) {
     const [p, q] = [SHAPES[a], SHAPES[b]];
@@ -65,17 +66,17 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const badges = SHAPES.map((s) => {
     const spot = node('g', { transform: `translate(${s.x} ${s.y})` }, badgeLayer);
     const g = node('g', { class: 'badge' }, node('g', { class: 'token' }, spot));
-    return { g, piece: node('path', {}, g), text: node('text', { y: 4.4 }, g) };
+    const crown = node('path', { class: 'crown', d: CROWN, transform: 'translate(0 -15)' }, g);
+    return { g, crown, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
   });
   const fxLayer = node('g', {}, svg);
 
   let tappable = new Set();
   let exact = false;
 
-  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, focus = false } = {}) {
+  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, picked = [] } = {}) {
     tappable = tap;
     exact = strict;
-    svg.classList.toggle('focus', focus);
     for (let t = 0; t < LANDS.length; t++) {
       const state = `${can.has(t) ? ' can' : ''}${risky.has(t) ? ' risky' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
       const owner = g.owner[t];
@@ -88,9 +89,10 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
       const b = badges[t];
       b.piece.setAttribute('d', PIECES[owner]);
+      b.g.classList.toggle('royal', g.crowns.includes(t));
       b.g.classList.toggle('can', can.has(t));
       b.g.classList.toggle('risky', risky.has(t));
-      b.g.classList.toggle('from', t === from);
+      b.g.classList.toggle('from', t === from || picked.includes(t));
       b.g.style.setProperty('--c', `var(--p${owner})`);
       const n = String(g.armies[t]);
       if (b.text.textContent !== n) {
@@ -133,10 +135,32 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     if (wraps) draw(q.x < 0 ? VIEW.w : -VIEW.w);
   }
 
-  function loss(t, n) {
+  /** Straight pieces from one land to the next; two when it runs off the map's side. */
+  function legs(a, b) {
+    const [p, q] = [SHAPES[a], SHAPES[b]];
+    if (Math.abs(p.x - q.x) <= VIEW.w / 2) return [[p.x, p.y, q.x, q.y]];
+    const [out, back] = p.x < q.x ? [0, VIEW.w] : [VIEW.w, 0];
+    return [[p.x, p.y, out, p.y], [back, q.y, q.x, q.y]];
+  }
+
+  /** Armies marching: [{ path, n }]. */
+  function convoy(moves, ms) {
+    for (const { path, n } of moves) {
+      gain(path.at(-1), n);
+      if (calm.matches) continue;
+      const stops = path.slice(1).flatMap((t, i) => legs(path[i], t));
+      const at = (x, y, offset) => ({ transform: `translate(${x}px, ${y}px)`, offset });
+      const dot = node('circle', { class: 'convoy', r: 5 }, fxLayer);
+      dot.animate(stops.flatMap(([x1, y1, x2, y2], i) => [at(x1, y1, i / stops.length), at(x2, y2, (i + 1) / stops.length)]), ms).onfinish = () => dot.remove();
+    }
+  }
+
+  const loss = (t, n) => float(t, n, '−');
+  const gain = (t, n) => float(t, n, '+');
+  function float(t, n, sign) {
     if (!n) return;
     const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 16 }, fxLayer);
-    el.textContent = `−${n}`;
+    el.textContent = sign + n;
     setTimeout(() => el.remove(), 1000);
   }
 
@@ -231,26 +255,14 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   }
 
   const touches = new Map();
-  let press = null; // { land, at, held, panning } while one finger is down
-  let timer;
+  let press = null; // { land, at, panning } while one finger is down
   const mark = (t) => {
     edges.forEach((el, i) => el.classList.toggle('press', i === t));
   };
   function dropPress() {
-    clearTimeout(timer);
     press = null;
     mark(null);
   }
-  function startHold() {
-    clearTimeout(timer);
-    const again = () => {
-      if (!press || press.land === null || !onHold(press.land)) return;
-      press.held = true;
-      timer = setTimeout(again, 75);
-    };
-    timer = setTimeout(again, 380);
-  }
-
   svg.addEventListener('pointerdown', (e) => {
     if (e.button) return;
     e.preventDefault();
@@ -260,9 +272,8 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     dropPress();
     if (touches.size > 1) return; // a pinch, not a tap
     const land = landAt(e);
-    press = { land, at: local(e), held: false, panning: false };
+    press = { land, at: local(e), panning: false };
     if (tappable.has(land)) mark(land);
-    startHold();
   });
   svg.addEventListener('pointermove', (e) => {
     const was = touches.get(e.pointerId);
@@ -276,11 +287,10 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       const k = Math.max(1, Math.min(MAX_ZOOM, (view.k * gap(now)) / gap(was)));
       // Keep the map point between the fingers under them.
       setView(k, view.x + a.x / scale() - b.x / scale(k), view.y + a.y / scale() - b.y / scale(k));
-    } else if (press && !press.held) {
+    } else if (press) {
       const far = Math.hypot(now.x - press.at.x, now.y - press.at.y) > 10;
       if (zoomed && (press.panning || far)) {
         if (!press.panning) {
-          clearTimeout(timer);
           mark(null);
           press.panning = true;
         }
@@ -291,8 +301,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
         if (land !== press.land) {
           press.land = land;
           mark(tappable.has(land) ? land : null);
-          startHold();
-        }
+              }
       }
     }
     touches.set(e.pointerId, now);
@@ -301,7 +310,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     if (!touches.delete(e.pointerId)) return;
     const done = press;
     dropPress();
-    if (done && !done.held && !done.panning) onPress(done.land);
+    if (done && !done.panning) onPress(done.land);
   });
   svg.addEventListener('pointercancel', (e) => {
     touches.delete(e.pointerId);
@@ -336,5 +345,5 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     if (t !== undefined) edges[t].classList.remove('key');
   });
 
-  return { render, arrow, loss, reveal, zoomTo, wholeMap, isZoomed: () => zoomed };
+  return { render, arrow, convoy, loss, reveal, zoomTo, wholeMap, isZoomed: () => zoomed };
 }

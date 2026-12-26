@@ -22,6 +22,35 @@ function targetContinent(g, p) {
   return best && best.id;
 }
 
+/**
+ * Cheapest march to a crown this player lacks: { path: [own land, ..., crown], spare }.
+ * spare = armies expected to be left over; below 0 it probably fails.
+ */
+function crownMarch(g, p, extra = 0) {
+  // Rivals about to win, soonest first.
+  const n = g.players.length;
+  const rival = Array.from({ length: n - 1 }, (_, i) => (p + 1 + i) % n).find((q) => E.isClosing(g, q)) ?? -1;
+  // Someone one crown short: weaken them if it is likely to work.
+  const near = rival < 0 && g.players.findIndex((q, i) => i !== p && q.alive && q.score + E.crownsOf(g, i).length + 1 >= g.crownGoal);
+  const worth = g.players.map((q, i) => (i === p || !q.alive ? -1 : q.score + E.crownsOf(g, i).length));
+  const top = Math.max(...worth);
+  const leader = worth.filter((w) => w === top).length === 1 ? worth.indexOf(top) : -1;
+  const winning = g.players[p].score + E.crownsOf(g, p).length + 1 >= g.crownGoal;
+  const targets = g.crowns.filter((t) => (rival >= 0 && !winning ? g.owner[t] === rival : g.owner[t] !== p));
+  let best = null;
+  for (const crown of targets) {
+    const way = E.pathTo(g, p, crown, extra);
+    if (way && g.owner[crown] === near) way.spare += 2; // worth stretching for
+    if (way && g.owner[crown] === leader) way.spare += 2; // everyone picks on the leader
+    if (way && (!best || way.spare > best.spare)) best = way;
+  }
+  if (!best) return null;
+  // Stopping a rival who is about to win is worth any gamble.
+  best.go = rival >= 0 || best.spare >= (winning ? -1 : 1);
+  best.urgent = rival >= 0;
+  return best;
+}
+
 /** How much taking `to` is worth to player p. */
 function prize(g, p, to, target) {
   const foe = g.owner[to];
@@ -33,14 +62,19 @@ function prize(g, p, to, target) {
   if (E.holdsContinent(g, foe, c.id)) v += c.bonus;
   const foeLands = E.landsOf(g, foe);
   const foeArmies = foeLands.reduce((n, t) => n + g.armies[t], 0);
-  if (foeLands.length <= 3 && foeArmies <= 12) v += 4 + g.players[foe].cards.length * 2;
+  if (foeLands.length <= 3 && foeArmies <= 12) v += 4 + g.players[foe].cards * 2;
   if (!g.captured) v += 2;
-  if (g.goal - E.landsOf(g, p).length <= 3) v += 4;
+  if (g.crowns.includes(to)) v += 6;
   return v;
 }
 
 function bestAttack(g, p, extra = 0) {
   const easy = g.players[p].level === 'easy';
+  const march = easy ? null : crownMarch(g, p, extra);
+  if (march?.go) {
+    const [from, to] = march.path;
+    if (march.urgent ? g.armies[from] + extra > 1 : E.winChance(g.armies[from] + extra, g.armies[to]) > 0.5) return { from, to };
+  }
   const target = targetContinent(g, p);
   let best = null;
   for (const from of E.landsOf(g, p)) {
@@ -51,6 +85,7 @@ function bestAttack(g, p, extra = 0) {
       const value = easy ? 1 : prize(g, p, to, target);
       const min = extra ? 0 : easy ? 0.75 : value >= 6 ? 0.55 : 0.68;
       if (chance < min) continue;
+      if (g.crowns.includes(from) && a - g.armies[to] < 6 && !g.crowns.includes(to)) continue; // stay on guard
       const score = value * chance + (a - g.armies[to]) * 0.05;
       if (!best || score > best.score) best = { from, to, score };
     }
@@ -59,7 +94,6 @@ function bestAttack(g, p, extra = 0) {
 }
 
 function reinforce(g, p) {
-  if (E.findSet(g, p)) return { type: 'trade', ...E.trade(g) };
   if (g.pool === 0) {
     E.startAttack(g);
     return { type: 'phase' };
@@ -71,13 +105,24 @@ function reinforce(g, p) {
     E.place(g, t, n);
     return { type: 'place', to: t, n };
   }
+  // Crowns first: keep the ones we hold out of easy reach.
+  const march = crownMarch(g, p, g.pool);
+  const bare = E.crownsOf(g, p)
+    .map((t) => ({ t, gap: Math.ceil(Math.max(0, ...E.enemiesNear(g, t).map((e) => g.armies[e] - 1)) * 0.8 + 3) - g.armies[t] }))
+    .filter((w) => w.gap > 0)
+    .sort((a, b) => b.gap - a.gap)[0];
+  if (bare && !march?.urgent && !(march && march.spare >= 3) && g.placed.length < 2) {
+    const n = Math.min(g.pool, bare.gap);
+    E.place(g, bare.t, n);
+    return { type: 'place', to: bare.t, n };
+  }
   // Shore up a continent we hold if its gate is weak, otherwise mass for a push.
   const weak = borders
     .filter((t) => E.holdsContinent(g, p, continentOf(t)))
     .map((t) => ({ t, gap: Math.ceil(threat(g, t) * 0.6) - g.armies[t] }))
     .filter((w) => w.gap > 0)
     .sort((a, b) => b.gap - a.gap)[0];
-  if (weak && g.placed.length < 2) {
+  if (weak && !march?.go && g.placed.length < 2) {
     const n = Math.max(1, Math.min(g.pool, weak.gap, Math.ceil(g.pool / 2)));
     E.place(g, weak.t, n);
     return { type: 'place', to: weak.t, n };
@@ -93,8 +138,8 @@ function attack(g, p) {
   const easy = g.players[p].level === 'easy';
   const plan = easy && g.captured && g.seed % 2 ? null : bestAttack(g, p);
   if (!plan) {
-    E.endAttack(g);
-    return { type: 'phase' };
+    const top = E.endTurn(g).sort((a, b) => b.n - a.n)[0];
+    return top ? { type: 'march', from: top.path[0], to: top.path.at(-1), n: top.n } : { type: 'end' };
   }
   const foe = g.owner[plan.to];
   return { type: 'attack', from: plan.from, to: plan.to, foe, ...E.blitz(g, plan.from, plan.to) };
@@ -110,29 +155,13 @@ function occupy(g, p) {
     if (front === 0) n = min;
     else n = Math.round((max * front) / (front + back * guard));
   }
+  const march = g.players[p].level === 'easy' ? null : crownMarch(g, p);
+  if (march?.go) n = max;
+  if (g.crowns.includes(from) && !march?.urgent) n = Math.min(n, E.advance(g));
+  if (g.crowns.includes(to) && !march?.go) n = max;
   n = Math.max(min, Math.min(max, n));
   E.occupy(g, n);
   return { type: 'occupy', from, to, n };
-}
-
-function fortify(g) {
-  const p = g.turn;
-  let best = null;
-  for (const from of E.landsOf(g, p)) {
-    if (g.armies[from] < 2 || isBorder(g, from)) continue;
-    for (const to of E.connected(g, from)) {
-      if (!isBorder(g, to)) continue;
-      const score = (g.armies[from] - 1) * 10 + threat(g, to) - g.armies[to];
-      if (!best || score > best.score) best = { from, to, score };
-    }
-  }
-  if (!best) {
-    E.endTurn(g);
-    return { type: 'end' };
-  }
-  const n = g.armies[best.from] - 1;
-  E.fortify(g, best.from, best.to, n);
-  return { type: 'fortify', from: best.from, to: best.to, n };
 }
 
 export function aiStep(g) {
@@ -140,6 +169,5 @@ export function aiStep(g) {
   if (g.phase === 'reinforce') return reinforce(g, p);
   if (g.phase === 'attack') return attack(g, p);
   if (g.phase === 'occupy') return occupy(g, p);
-  if (g.phase === 'fortify') return fortify(g);
   return { type: 'over' };
 }

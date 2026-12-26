@@ -12,11 +12,11 @@ No build step. GitHub Pages works as is.
 ## Rules used
 
 - 42 lands, 2 to 6 players, lands dealt at random, starting armies spread for you.
-- Each turn: place armies, attack, one move along linked lands.
-- Armies per turn: lands ÷ 3 (minimum 3) plus continent bonuses.
-- 3 v 2 dice, defender wins ties. Blitz rolls until the land falls or you have one army left. One-tap attack does this from your biggest army next door, then moves in.
-- Take a land to earn one card. Sets pay 4, 6, 8, 10, 12, 15, then +5 each. +2 armies if a card shows your land.
-- Win by holding 28 lands (quick) or all 42.
+- Everyone starts with one crown land (two each with 2 players). Each crown you hold when you end your turn scores 1. First to 12, 20 or 30 (you choose) wins, at once if a captured crown gets you there.
+- Each turn: tap your lands to share out your armies, tap enemies to attack, end the turn. Armies with no enemy beside them then march to the nearest front.
+- Armies per turn: lands ÷ 3 (minimum 3), continent bonuses, and 5 for every third card. Take a land to earn one card a turn.
+- 3 v 2 dice, defender wins ties, fought until the land falls or you have one army left. Every battle is rolled three times and the middle result counts, for every player. The odds shown include this.
+- Tap a far-off enemy land and your army fights its way there. Three armies stay to guard a crown land they leave.
 
 The game saves after every move and resumes when reopened.
 
