@@ -55,6 +55,13 @@ test('placing: own lands only, all of it, and undo gives it back', () => {
   E.place(g, id('japan'), 3);
   E.startAttack(g);
   assert.equal(g.armies[id('japan')], 4);
+  // Still undoable after the jump to attacking, but not once a battle is fought.
+  E.undoPlace(g);
+  assert.deepEqual([g.phase, g.pool, g.armies[id('japan')]], ['reinforce', 3, 1]);
+  E.place(g, id('japan'), 3);
+  E.startAttack(g);
+  E.roll(g, id('japan'), id('kamchatka'));
+  assert.throws(() => E.undoPlace(g));
 });
 
 test('attack: legality, dice counts, losses and capture', () => {

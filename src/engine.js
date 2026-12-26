@@ -142,8 +142,10 @@ export function place(g, t, n = 1) {
   g.placed.push([t, n]);
 }
 
+/** Take back the last placement. Still allowed after startAttack, until the first roll. */
 export function undoPlace(g) {
-  need(g.phase === 'reinforce' && g.placed.length, 'Nothing to undo');
+  need((g.phase === 'reinforce' || g.phase === 'attack') && g.placed.length, 'Nothing to undo');
+  g.phase = 'reinforce';
   const [t, n] = g.placed.pop();
   g.armies[t] -= n;
   g.pool += n;
@@ -154,7 +156,6 @@ export function startAttack(g) {
   need(g.phase === 'reinforce', 'Not placing armies now');
   need(g.pool === 0, 'Place every army first');
   need(!mustTrade(g), 'Trade a card set first');
-  g.placed = [];
   g.phase = 'attack';
 }
 
@@ -167,6 +168,7 @@ export function roll(g, from, to) {
   need(g.phase === 'attack', 'Not attacking now');
   need(g.owner[from] === g.turn && g.armies[from] > 1, 'Need 2 or more armies to attack');
   need(NEIGHBOURS[from].includes(to) && g.owner[to] !== g.turn, 'Cannot attack there');
+  g.placed = [];
   const attack = dice(g, Math.min(3, g.armies[from] - 1));
   const defend = dice(g, Math.min(2, g.armies[to]));
   let lostA = 0;
@@ -227,6 +229,7 @@ export function occupy(g, n) {
 
 export function endAttack(g) {
   need(g.phase === 'attack', 'Not attacking now');
+  g.placed = [];
   g.phase = 'fortify';
 }
 

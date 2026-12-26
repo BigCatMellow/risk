@@ -94,6 +94,15 @@ function hold(t) {
 function placeOne(t) {
   E.place(g, t);
   ui.last = t;
+  whenPlaced();
+}
+/** The last army is down: go straight to attacking, unless cards must be traded. */
+function whenPlaced() {
+  if (g.pool || E.mustTrade(g)) return;
+  E.startAttack(g);
+  ui = freshUi();
+  // Someone tapping fast to place must not attack or press a new button by accident.
+  readyAt = tapAt = performance.now() + 450;
 }
 
 /** Your biggest army beside an enemy land, if any can attack it. */
@@ -182,8 +191,11 @@ let readyAt = 0;
 let tapAt = 0; // the same guard for map taps, after a one-tap battle
 
 const actions = {
-  rest() { E.place(g, ui.last, g.pool); },
-  undo() { ui.last = E.undoPlace(g); },
+  rest() { E.place(g, ui.last, g.pool); whenPlaced(); },
+  undo() {
+    const last = E.undoPlace(g);
+    ui = { ...freshUi(), last };
+  },
   trade() {
     const r = E.trade(g);
     ui.note = `Traded: +${r.armies} armies${r.bonusLand !== null ? `, +2 in ${name(r.bonusLand)}` : ''}.`;
@@ -364,7 +376,7 @@ function railBody() {
       ? `<p><strong>${name(from)}</strong> attacks. Tap an enemy with a white ring.</p>`
       : `<p>${!any ? 'No attacks left.' : oneTap ? 'Tap an enemy with a white ring to attack.' : 'Tap an enemy to attack, or pick your land first.'}</p>`;
     return `<div class="say">${note()}${oneTap && ui.note && any ? '' : say}${g.captured ? '<p class="dim">Card earned this turn.</p>' : '<p class="dim">Take a land to earn a card.</p>'}</div>
-    ${from !== null ? btn('back', 'Cancel', 'quiet') : toggle('oneTap', 'One-tap attack', oneTap)}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
+    ${from === null && g.placed.length ? btn('undo', 'Undo placing', 'quiet') : ''}${from !== null ? btn('back', 'Cancel', 'quiet') : toggle('oneTap', 'One-tap attack', oneTap)}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
   }
 
   if (g.phase === 'occupy')

@@ -39,7 +39,7 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
   - Off: pick, see the odds, roll once or blitz, and choose how many move in.
 - **Quick turns** (on by default, switch in the Move step): rivals' moves fly past at about seven battles a second, so you see the war happen in two or three seconds, then get a note of the lands you lost. Rounds with over 20 battles speed up. The skip button jumps straight to your turn. Off: moves play at reading speed.
 - **Close up**, choosing an attacker backs off just enough to show every target.
-- **Placing** can be undone until you start attacking.
+- **Placing** the last army goes straight to attacking, with no confirm. Map and button taps pause for 450 ms so fast placing cannot spill into an attack. Undo stays available until the first battle. Five or more cards must still be traded first.
 - **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
 - **Tap an enemy first** and your strongest neighbour is picked as the attacker.
 - **Interrupted:** state saves after every move, mid-turn included.
