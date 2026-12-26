@@ -289,7 +289,7 @@ function railBody() {
   const cards = me.cards + (g.captured ? 1 : 0);
   const say = placing()
     ? `<div class="big"><b>${g.pool || ui.spread.length && total()}</b><span>${total() === 1 ? 'army' : 'armies'}<br>${g.pool ? 'to place' : 'placed'}</span></div>
-      ${note() || `<p>${g.pool ? 'Tap a land to place them, or an enemy to attack with them all.' : 'Tap more lands to split them, or an enemy to attack.'}</p>`}<p class="dim">${why}</p>`
+      ${note()}${ui.note && g.round > 2 ? '' : `<p>${g.pool ? 'Tap a land to place them, or an enemy to attack with them all.' : 'Tap more lands to split them, or an enemy to attack.'}</p>`}<p class="dim">${why}</p>`
     : `${note()}${ui.from !== null ? `<p><strong>${name(ui.from)}</strong> attacks. Tap an enemy.</p>` : ''}
       <p class="dim">${cards ? `${plural(cards, 'card', 'cards')}. ` : ''}${g.captured ? `${cards >= E.CARDS_PER_SET ? 'Next turn' : `The ${cards === 2 ? 'next' : 'third'} brings`} +${E.nextSet(g, ME)}.` : 'Take a land to earn a card.'}</p>`;
   const wins = E.isClosing(g, ME);
@@ -379,8 +379,8 @@ function showMenu() {
     `<h1 id="sheet-title">Paused</h1>
     <ul>
       <li>${RULE}</li>
-      <li><strong>Place:</strong> tap your lands and the armies split between them. Lands, whole continents and every third card bring more.</li>
-      <li><strong>Attack:</strong> tap an enemy to fight it out. Highest dice win, ties go to the defender. A dashed ring means poor odds, so it asks for a second tap.</li>
+      <li><strong>Place:</strong> tap your lands and armies split between them. Lands, continents and every third card bring more.</li>
+      <li><strong>Attack:</strong> tap any enemy, near or far. Each battle is rolled three times and the middle result counts. A dashed ring means poor odds, so it asks for a second tap.</li>
       <li><strong>End turn:</strong> armies with no enemy beside them march to the front.</li>
       <li>Pinch to zoom, drag to look around.</li>
     </ul>

@@ -83,3 +83,11 @@ Times are play.mjs estimates (1.3 s a tap plus watching), so they leave out thin
 ### Changed after play 6: small
 1. **Crown lands start with 7 armies, not 5** (moved from the owner's other lands). Crowns lost before their owner's first turn, 4 players, 300 simulated games: 0.30 a game became 0.00. Length, closeness and seat balance unchanged. 8 and 9 made going first in 1 v 1 worse (62%, 68%).
 2. Both bugs above.
+
+## Play 7: last check
+**Won in R7: 12, 10, 8, 4. 23 taps, about 0.8 min.**
+- *Exciting:* two crowns and 8 points at R5, and by my next turn I had **no crown at all**. Being ahead paints a target on you, and it felt earned rather than unfair. Ontario changed hands five times.
+- *Knew who would win:* at the start of R7, with 16 armies and any one crown to take. One turn of certainty, one tap long.
+- *Liked:* all of Africa on turn one from 4 taps; that is a plan the 3-army start allows if you look for it.
+- *Bored:* nothing worth a change. Holding a crown for a full round is still rare in the middle of the map, so a turn is mostly "take the best crown", less "defend mine".
+- Changed: menu text (names the dice rule and far-off attacks), and the first two rounds keep the placing hint under the news. Also checked: reload in mid-turn, being knocked out, watching the rest, six players, upright. Stopping here.
