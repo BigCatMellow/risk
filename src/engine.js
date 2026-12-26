@@ -33,7 +33,7 @@ const need = (ok, why) => {
  * Lands are dealt at random and starting armies are spread for you.
  * supply: standing supply lines take the place of the one move per turn.
  */
-export function newGame({ players, goal = N, supply = false, seed = (Math.random() * 2 ** 32) | 0 }) {
+export function newGame({ players, goal = N, supply = false, crowns = 0, seed = (Math.random() * 2 ** 32) | 0 }) {
   need(START_ARMIES[players.length], 'Risk needs 2 to 6 players');
   const g = {
     v: 1,
@@ -41,7 +41,9 @@ export function newGame({ players, goal = N, supply = false, seed = (Math.random
     goal,
     supply,
     lines: [], // supply lines: { p, path: [from, ..., to], held: { land: armies waiting at a break } }
-    players: players.map((p) => ({ ...p, cards: [], alive: true })),
+    players: players.map((p) => ({ ...p, cards: [], alive: true, score: 0 })),
+    crowns: [], // crown lands, one per player at the start (two each with 2 players)
+    crownGoal: crowns, // each crown you hold as your turn begins scores 1; this many wins
     owner: Array(N).fill(0),
     armies: Array(N).fill(1),
     turn: 0,
@@ -64,11 +66,52 @@ export function newGame({ players, goal = N, supply = false, seed = (Math.random
     const mine = landsOf(g, p);
     for (let left = START_ARMIES[count] - mine.length; left > 0; left--) g.armies[mine[pick(g, mine.length)]]++;
   });
+  if (crowns) setCrowns(g);
   g.turn = pick(g, count);
   g.first = g.turn;
   g.pool = income(g, g.turn).total;
   return g;
 }
+
+const GARRISON = 5; // armies a crown land starts with, taken from its owner's other lands
+
+/** Steps between lands by land borders and sea lanes. */
+const STEPS = LANDS.map((_, s) => {
+  const d = Array(N).fill(-1);
+  d[s] = 0;
+  for (const q = [s]; q.length; ) {
+    const t = q.shift();
+    for (const n of NEIGHBOURS[t]) if (d[n] < 0) { d[n] = d[t] + 1; q.push(n); }
+  }
+  return d;
+});
+
+/** Crowns go as far apart as a few hundred random tries can put them. */
+function setCrowns(g) {
+  const each = g.players.length === 2 ? 2 : 1;
+  const lands = g.players.map((_, p) => landsOf(g, p));
+  let best = null;
+  for (let i = 0; i < 400; i++) {
+    const spots = [];
+    for (let k = 0; k < each; k++) lands.forEach((mine) => spots.push(mine[pick(g, mine.length)]));
+    let near = 99;
+    let sum = 0;
+    spots.forEach((a, x) => spots.forEach((b, y) => { if (y > x) { near = Math.min(near, STEPS[a][b]); sum += STEPS[a][b]; } }));
+    const score = near * 1000 + sum;
+    if (near && (!best || score > best.score)) best = { spots, score };
+  }
+  g.crowns = best.spots;
+  for (const c of g.crowns)
+    while (g.armies[c] < GARRISON) {
+      const rich = lands[g.owner[c]].filter((t) => !g.crowns.includes(t)).sort((a, b) => g.armies[b] - g.armies[a])[0];
+      if (g.armies[rich] < 2) break;
+      g.armies[rich]--;
+      g.armies[c]++;
+    }
+}
+export const crownsOf = (g, p) => g.crowns.filter((t) => g.owner[t] === p);
+/** Wins as their next turn begins, unless a crown is taken off them first. */
+export const isClosing = (g, p) => g.crownGoal > 0 && g.players[p].alive && g.players[p].score + crownsOf(g, p).length >= g.crownGoal;
 
 // --- Questions ------------------------------------------------------------------
 
@@ -265,9 +308,16 @@ export function endTurn(g) {
     g.turn = (g.turn + 1) % g.players.length;
     if (g.turn === g.first) g.round++;
   } while (!g.players[g.turn].alive);
+  g.placed = [];
+  // The first round scores nothing, or whoever goes last would score with no effort.
+  if (g.round > 1) g.players[g.turn].score += crownsOf(g, g.turn).length;
+  if (g.crownGoal && g.players[g.turn].score >= g.crownGoal) {
+    g.phase = 'over';
+    g.winner = g.turn;
+    return moved;
+  }
   g.phase = 'reinforce';
   g.pool = income(g, g.turn).total;
-  g.placed = [];
   return moved;
 }
 

@@ -1,6 +1,6 @@
 // Computer opponents. aiStep() makes one move and reports it so the screen can
 // animate each step; call it until the turn passes on.
-import { CONTINENTS, CONTINENT_LANDS, LANDS } from './world.js';
+import { CONTINENTS, CONTINENT_LANDS, LANDS, NEIGHBOURS } from './world.js';
 import * as E from './engine.js';
 
 const continentOf = (t) => LANDS[t].continent;
@@ -22,6 +22,50 @@ function targetContinent(g, p) {
   return best && best.id;
 }
 
+/**
+ * Cheapest march to a crown this player lacks: { path: [own land, ..., crown], spare }.
+ * spare = armies expected to be left over; below 0 it probably fails.
+ */
+function crownMarch(g, p, extra = 0) {
+  // Rivals about to win, soonest first.
+  const n = g.players.length;
+  const rival = Array.from({ length: n - 1 }, (_, i) => (p + 1 + i) % n).find((q) => E.isClosing(g, q)) ?? -1;
+  const targets = g.crowns.filter((t) => (rival >= 0 ? g.owner[t] === rival : g.owner[t] !== p));
+  let best = null;
+  for (const crown of targets) {
+    // Work outwards from the crown through enemy lands until we meet our own.
+    const cost = new Map([[crown, g.armies[crown] * 0.9 + 1]]);
+    const next = new Map([[crown, null]]);
+    const open = new Set([crown]);
+    while (open.size) {
+      const t = [...open].reduce((a, b) => (cost.get(b) < cost.get(a) ? b : a));
+      open.delete(t);
+      for (const n of NEIGHBOURS[t]) {
+        if (g.owner[n] === p) {
+          const spare = g.armies[n] - 1 + extra - cost.get(t) - (g.crowns.includes(n) ? 2 : 0);
+          if (!best || spare > best.spare) {
+            const path = [n];
+            for (let s = t; s !== null; s = next.get(s)) path.push(s);
+            best = { path, spare };
+          }
+          continue;
+        }
+        const c = cost.get(t) + g.armies[n] * 0.9 + 1;
+        if (c < (cost.get(n) ?? Infinity)) {
+          cost.set(n, c);
+          next.set(n, t);
+          open.add(n);
+        }
+      }
+    }
+  }
+  if (!best) return null;
+  // Stopping a rival who is about to win is worth any gamble.
+  best.go = rival >= 0 || best.spare >= 1;
+  best.urgent = rival >= 0;
+  return best;
+}
+
 /** How much taking `to` is worth to player p. */
 function prize(g, p, to, target) {
   const foe = g.owner[to];
@@ -36,12 +80,18 @@ function prize(g, p, to, target) {
   if (foeLands.length <= 3 && foeArmies <= 12) v += 4 + g.players[foe].cards.length * 2;
   if (!g.captured) v += 2;
   if (E.linesOf(g, foe).some((l) => l.path.includes(to))) v += 1; // cut their supply
+  if (g.crowns.includes(to)) v += 6;
   if (g.goal - E.landsOf(g, p).length <= 3) v += 4;
   return v;
 }
 
 function bestAttack(g, p, extra = 0) {
   const easy = g.players[p].level === 'easy';
+  const march = easy ? null : crownMarch(g, p, extra);
+  if (march?.go) {
+    const [from, to] = march.path;
+    if (march.urgent ? g.armies[from] + extra > 1 : E.winChance(g.armies[from] + extra, g.armies[to]) > 0.5) return { from, to };
+  }
   const target = targetContinent(g, p);
   let best = null;
   for (const from of E.landsOf(g, p)) {
@@ -72,13 +122,24 @@ function reinforce(g, p) {
     E.place(g, t, n);
     return { type: 'place', to: t, n };
   }
+  // Crowns first: keep the ones we hold out of easy reach.
+  const march = crownMarch(g, p, g.pool);
+  const bare = E.crownsOf(g, p)
+    .map((t) => ({ t, gap: Math.ceil(Math.max(0, ...E.enemiesNear(g, t).map((e) => g.armies[e] - 1)) * 0.8 + 3) - g.armies[t] }))
+    .filter((w) => w.gap > 0)
+    .sort((a, b) => b.gap - a.gap)[0];
+  if (bare && !march?.urgent && !(march && march.spare >= 3) && g.placed.length < 2) {
+    const n = Math.min(g.pool, bare.gap);
+    E.place(g, bare.t, n);
+    return { type: 'place', to: bare.t, n };
+  }
   // Shore up a continent we hold if its gate is weak, otherwise mass for a push.
   const weak = borders
     .filter((t) => E.holdsContinent(g, p, continentOf(t)))
     .map((t) => ({ t, gap: Math.ceil(threat(g, t) * 0.6) - g.armies[t] }))
     .filter((w) => w.gap > 0)
     .sort((a, b) => b.gap - a.gap)[0];
-  if (weak && g.placed.length < 2) {
+  if (weak && !march?.go && g.placed.length < 2) {
     const n = Math.max(1, Math.min(g.pool, weak.gap, Math.ceil(g.pool / 2)));
     E.place(g, weak.t, n);
     return { type: 'place', to: weak.t, n };
@@ -111,6 +172,10 @@ function occupy(g, p) {
     if (front === 0) n = min;
     else n = Math.round((max * front) / (front + back * guard));
   }
+  const march = g.players[p].level === 'easy' ? null : crownMarch(g, p);
+  if (march?.go) n = max;
+  if (g.crowns.includes(from) && isBorder(g, from) && !march?.urgent) n = Math.min(n, max - 2);
+  if (g.crowns.includes(to) && !march?.go) n = max;
   n = Math.max(min, Math.min(max, n));
   E.occupy(g, n);
   return { type: 'occupy', from, to, n };
@@ -144,7 +209,7 @@ function fortify(g) {
     if (g.armies[from] < 2 || isBorder(g, from)) continue;
     for (const to of E.connected(g, from)) {
       if (!isBorder(g, to)) continue;
-      const score = (g.armies[from] - 1) * 10 + threat(g, to) - g.armies[to];
+      const score = (g.armies[from] - 1) * 10 + threat(g, to) - g.armies[to] + (g.crowns.includes(to) ? 5 : 0);
       if (!best || score > best.score) best = { from, to, score };
     }
   }

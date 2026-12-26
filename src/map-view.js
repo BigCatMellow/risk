@@ -13,6 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
+export const CROWN = 'M-9 5.5-11-5.5-4.5-1.5 0-8 4.5-1.5 11-5.5 9 5.5Z';
 const LABEL_AT = { na: [214, 150], sa: [262, 262], eu: [290, 40], af: [410, 226], as: [553, 188], au: [452, 276] };
 
 const node = (tag, attrs = {}, parent) => {
@@ -66,7 +67,8 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const badges = SHAPES.map((s) => {
     const spot = node('g', { transform: `translate(${s.x} ${s.y})` }, badgeLayer);
     const g = node('g', { class: 'badge' }, node('g', { class: 'token' }, spot));
-    return { g, piece: node('path', {}, g), text: node('text', { y: 4.4 }, g) };
+    const crown = node('path', { class: 'crown', d: CROWN, transform: 'translate(0 -15)' }, g);
+    return { g, crown, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
   });
   const fxLayer = node('g', {}, svg);
 
@@ -89,6 +91,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
       const b = badges[t];
       b.piece.setAttribute('d', PIECES[owner]);
+      b.g.classList.toggle('royal', g.crowns.includes(t));
       b.g.classList.toggle('can', can.has(t));
       b.g.classList.toggle('risky', risky.has(t));
       b.g.classList.toggle('from', t === from);

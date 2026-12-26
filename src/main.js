@@ -2,13 +2,12 @@
 import { LANDS, NEIGHBOURS } from './world.js';
 import * as E from './engine.js';
 import { aiStep } from './ai.js';
-import { createMap, PIECES } from './map-view.js';
+import { createMap, PIECES, CROWN } from './map-view.js';
 import { refreshIfStale } from './fresh.js';
 
 const $ = (id) => document.getElementById(id);
 const ME = 0;
 const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
-const GOALS = { quick: 28, world: E.N };
 const SAVE = 'risk.save';
 const PREFS = 'risk.prefs';
 const ONE_TAP = 'risk.onetap';
@@ -340,7 +339,9 @@ async function playOthers(moved = []) {
   ui = freshUi();
   if (g.phase === 'over') return finish();
   const lost = [...held].filter((t) => g.owner[t] !== ME);
-  if (lost.length) ui.note = `Lost ${lost.slice(0, 2).map(name).join(', ')}${lost.length > 2 ? ` and ${lost.length - 2} more` : ''}.`;
+  const near = g.players.findIndex((p, i) => i !== ME && E.isClosing(g, i));
+  if (near >= 0) ui.note = `${g.players[near].name} wins next turn! Take ${E.crownsOf(g, near).map(name).join(' or ')}.`;
+  else if (lost.length) ui.note = `Lost ${lost.slice(0, 2).map(name).join(', ')}${lost.length > 2 ? ` and ${lost.length - 2} more` : ''}.`;
   if (myCuts().some((t) => !before.cuts.includes(t)) || E.linesOf(g, ME).length < before.lines) ui.note += ' Supply line cut!';
   update();
 }
@@ -371,6 +372,8 @@ const stepper = () => {
 };
 const duel = (from, to) => `<div class="duel" style="--ca:var(--p${g.owner[from]});--cd:var(--p${g.owner[to]})">
   <span class="a">${name(from)}</span><span class="a">${g.armies[from]}</span><span class="d">${name(to)}</span><span class="d">${g.armies[to]}</span></div>`;
+
+const CROWNLET = `<svg class="crown" viewBox="-12 -9 24 16" role="img" aria-label="crown"><path d="${CROWN}"/></svg>`;
 
 function railBody() {
   if (g.phase === 'over') return `<div class="say"><p>${g.players[g.winner].name === 'You' ? 'You win' : `${g.players[g.winner].name} wins`}.</p></div>${btn('menu', 'New game', 'go')}`;
@@ -446,8 +449,8 @@ function update() {
 
   $('players').innerHTML = g.players
     .map((p, i) => `<li class="${i === g.turn ? 'now' : ''}${p.alive ? '' : ' out'}" style="--c:var(--p${i})">
-      <svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${PIECES[i]}"/></svg><span>${p.name}</span><span class="n">${E.landsOf(g, i).length}</span></li>`)
-    .join('') + `<li class="goal">First to ${g.goal}</li>`;
+      <svg viewBox="-13 -13 26 26" aria-hidden="true"><path d="${PIECES[i]}"/></svg><span>${p.name}</span><span class="n">${p.score}</span><span>${CROWNLET.repeat(E.crownsOf(g, i).length)}</span></li>`)
+    .join('') + `<li class="goal">First to ${g.crownGoal}</li>`;
   if ($('live').textContent !== ui.note) $('live').textContent = ui.note;
 
   const view = choices();
@@ -498,18 +501,17 @@ function radios(field, label, options, chosen) {
 }
 
 function showSetup(canClose) {
-  const p = { rivals: 3, level: 'normal', goal: 'quick', mode: 'classic', ...store.get(PREFS) };
+  const p = { rivals: 3, level: 'normal', mode: 'classic', ...store.get(PREFS) };
   openSheet(
     `<h1 id="sheet-title">Risk</h1>
     ${radios('rivals', 'Opponents', [1, 2, 3, 4, 5].map((n) => [n, n]), p.rivals)}
     ${radios('level', 'Skill', [['easy', 'Easy'], ['normal', 'Normal']], p.level)}
-    ${radios('goal', 'Win with', [['quick', '28 lands'], ['world', 'All 42 lands']], p.goal)}
     ${radios('mode', 'Armies move', [['classic', 'Classic'], ['supply', 'Supply lines']], p.mode)}
     <div class="row">${canClose ? sheetBtn('close', 'Back', 'quiet') : ''}${sheetBtn('start', 'Start game', 'go')}</div>`,
     {
       start() {
         const read = (f) => $('sheet').querySelector(`[name=${f}]:checked`).value;
-        const prefs = { rivals: +read('rivals'), level: read('level'), goal: read('goal'), mode: read('mode') };
+        const prefs = { rivals: +read('rivals'), level: read('level'), mode: read('mode') };
         store.set(PREFS, prefs);
         start(prefs);
       },
@@ -524,7 +526,7 @@ function showMenu() {
   openSheet(
     `<h1 id="sheet-title">Paused</h1>
     <ul>
-      <li>Own ${g.goal === E.N ? 'every land' : `${g.goal} lands`} to win.</li>
+      <li>Your turn begins: score 1 for each crown you hold. First to ${g.crownGoal} wins.</li>
       <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
       <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed ring means poor odds, so it asks for a second tap.</li>
@@ -560,17 +562,17 @@ function finish() {
   const won = g.winner === ME;
   openSheet(
     `<h1 id="sheet-title">${won ? 'You win' : `${g.players[g.winner].name} wins`}</h1>
-    <p>${won ? 'You' : 'They'} took ${plural(E.landsOf(g, g.winner).length, 'land', 'lands')} by round ${g.round}.</p>
+    <p>${won ? 'You' : 'They'} scored ${g.players[g.winner].score} for crowns by round ${g.round}.</p>
     <div class="row">${sheetBtn('look', 'See the map', 'quiet')}${sheetBtn('again', 'Play again', 'go')}</div>`,
     { look: closeSheet, again: () => showSetup(false) },
   );
 }
 
 // --- Start -------------------------------------------------------------------------------------
-function deal({ rivals, level, goal, mode }) {
+function deal({ rivals, level, mode }) {
   return E.newGame({
     players: Array.from({ length: rivals + 1 }, (_, i) => ({ name: NAMES[i], level })),
-    goal: GOALS[goal],
+    crowns: 10,
     supply: mode === 'supply',
   });
 }
@@ -594,7 +596,7 @@ if (saved?.v === 1) {
   resume();
 } else {
   // Show a dealt board behind the set-up sheet, without saving it.
-  g = deal({ rivals: 3, level: 'normal', goal: 'quick' });
+  g = deal({ rivals: 3, level: 'normal' });
   ui = freshUi();
   update();
   store.set(SAVE, null);
