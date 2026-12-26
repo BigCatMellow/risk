@@ -190,7 +190,7 @@ fieldset legend { float: left; color: var(--text-2); font-size: 17px; padding: 0
 
 @container (min-height: 520px) and (min-width: 900px) {
   #players { font-size: 18px; line-height: 24px; }
-  #players li { grid-template-columns: 18px 64px 24px; }
+  #players li { grid-template-columns: 18px 64px 28px auto; }
   #players svg { width: 17px; height: 17px; }
   .say { gap: 10px; }
   .btn { min-height: 48px; }
