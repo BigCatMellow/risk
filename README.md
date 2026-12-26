@@ -36,10 +36,11 @@ Pick one at set-up. **Crowns** is quick, **Conquest** rewards bold sweeps you ca
 
 ## Strategy
 
-- **Score** as your turn *starts*: each continent where you have the most lands pays its number, double if you hold all of it. A tie pays nobody. First to 120, 160 or 200 wins.
-- **Three orders a turn**, each an attack or a move between joined lands. Each one saved brings an army next turn.
-- **Your dice come from position:** one for each of your lands touching the target, up to 3. The defender rolls 2, or 1 if none of their lands touch it (white die).
-- **Armies are scarce:** 1 for every 3 lands in your biggest joined group. Continents pay points, not armies. No cards.
+- **Score** as your turn *starts*: a point for each land in your biggest joined group. First to 160 wins with 4 players (260 with 2, 200 with 3); short and long games too.
+- **Three orders a turn**: each puts 2 fresh armies on a land, attacks next door, or moves armies between joined lands.
+- **Cut-off lands** (faded, white die) score nothing and defend with one die instead of two.
+- Odds show on every land you can attack. Under 50% needs a second tap; under 5% is refused.
+- That is all: no continents, cards or armies to count. 3 v 2 dice, middle of three, as in Crowns.
 - Home regions, leaving armies behind and the rivals' tempers work as in Conquest.
 
 The game saves after every move and resumes when reopened.

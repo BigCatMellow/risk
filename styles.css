@@ -75,6 +75,7 @@ body {
 .continent { fill: var(--text-2); font-size: 9.5px; text-anchor: middle; letter-spacing: .04em; }
 .continent .bonus { font-weight: 700; font-size: 11px; }
 .continent.held { fill: var(--c); font-weight: 700; }
+.continent.plain { opacity: 0; }
 
 .token { transform: scale(var(--token, 1)); }
 .badge { pointer-events: none; }

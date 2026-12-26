@@ -1,7 +1,7 @@
 // Draws the board and turns taps into land choices.
 import { LANDS, CONTINENTS, CONTINENT_LANDS } from './world.js';
 import { VIEW, SHAPES, SEAMS, LANES } from './map-data.js';
-import { diceFor, holdsContinent, isGround, isStrategy, leader, supplied } from './engine.js';
+import { diceFor, holdsContinent, isGround, isStrategy, supplied } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // One badge shape per player, so ownership never depends on colour alone.
@@ -118,10 +118,10 @@ export function createMap(svg, { onPress, onZoom }) {
       }
     }
     for (const c of CONTINENTS) {
-      const top = isStrategy(g) && leader(g, c.id); // there, leading a continent is what counts
-      const holder = top ? top.p : g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
-      labels[c.id].lastChild.textContent = `+${c.bonus * (top?.all ? 2 : 1)}`;
-      labels[c.id].setAttribute('class', holder >= 0 ? 'continent held' : 'continent');
+      const plain = isStrategy(g); // there, continents count for nothing
+      const holder = plain ? -1 : g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
+      labels[c.id].lastChild.textContent = plain ? '' : `+${c.bonus}`;
+      labels[c.id].setAttribute('class', plain ? 'continent plain' : holder >= 0 ? 'continent held' : 'continent');
       if (holder >= 0) labels[c.id].style.setProperty('--c', `var(--p${holder})`);
     }
   }

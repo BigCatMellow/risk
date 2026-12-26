@@ -1,7 +1,7 @@
 // Plays computer-only games to check balance and length.
 //   npm run simulate -- [games] [points to win]
 //   npm run simulate -- [games] conquest [lands to hold] [last steady round]
-//   npm run simulate -- [games] strategy [points to win]
+//   npm run simulate -- [games] strategy [points to win] [players]
 import { newGame, isClosing, crownsOf, landsOf } from '../src/engine.js';
 import { aiStep } from '../src/ai.js';
 import { TEMPER } from '../src/ai-conquest.js';
@@ -11,7 +11,7 @@ const games = Number(process.argv[2] ?? 200);
 const mode = ['conquest', 'strategy'].find((m) => m === process.argv[3]);
 const crowns = mode ? 0 : Number(process.argv[3] ?? 20);
 if (mode === 'conquest') playStyles({ lands: Number(process.argv[4] ?? 28), steady: Number(process.argv[5] ?? 10) });
-else if (mode) playStyles({ points: Number(process.argv[4] ?? 160) });
+else if (mode) playStyles(process.argv[4] ? { points: Number(process.argv[4]) } : {}, process.argv[5]);
 else playCrowns();
 
 function playCrowns() {
@@ -60,12 +60,12 @@ function playCrowns() {
 }
 
 /** One seat plays each style in turn, against a bold, a steady and a careful rival (or fewer, or more). */
-function playStyles(goal) {
+function playStyles(goal, only) {
   TEMPER.reckless = { min: 0.5, hold: 0, cash: 3 }; // any fair fight, never looks back
   PLANNER.reckless = { fear: 0, min: 0.5 };
   PLANNER.passive = { fear: 1, min: 2 }; // never attacks, unless someone is about to win
   const rivals = ['bold', 'steady', 'careful'];
-  for (const count of [2, 3, 4, 5, 6])
+  for (const count of only ? [Number(only)] : [2, 3, 4, 5, 6])
     for (const style of ['reckless', ...(mode === 'strategy' ? ['passive'] : []), ...rivals]) {
       const rounds = [];
       const seats = Array(count).fill(0);
@@ -74,7 +74,7 @@ function playStyles(goal) {
         const players = Array.from({ length: count }, (_, i) => ({ name: `P${i}`, level: 'normal', temper: i ? rivals[(i + s) % 3] : style }));
         const g = newGame({ mode, ...goal, players, seed: s * 7919 });
         let peak = 0;
-        while (g.phase !== 'over') {
+        while (g.phase !== 'over' && g.round < 150) {
           aiStep(g);
           peak = Math.max(peak, landsOf(g, 0).length);
         }
