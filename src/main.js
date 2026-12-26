@@ -343,8 +343,8 @@ function railBody() {
     }
     const any = E.landsOf(g, ME).some((t) => E.canAttackFrom(g, t));
     const say = from !== null
-      ? `<p><strong>${name(from)}</strong> attacks. Tap an outlined enemy.</p>`
-      : `<p>${!any ? 'No attacks left.' : oneTap ? 'Tap an outlined enemy to attack.' : 'Tap an enemy to attack, or pick your land first.'}</p>`;
+      ? `<p><strong>${name(from)}</strong> attacks. Tap an enemy with a white ring.</p>`
+      : `<p>${!any ? 'No attacks left.' : oneTap ? 'Tap an enemy with a white ring to attack.' : 'Tap an enemy to attack, or pick your land first.'}</p>`;
     return `<div class="say">${note()}${oneTap && ui.note && any ? '' : say}${g.captured ? '<p class="dim">Card earned this turn.</p>' : '<p class="dim">Take a land to earn a card.</p>'}</div>
     ${from !== null ? btn('back', 'Cancel', 'quiet') : `<button class="btn quiet switch" data-act="oneTap" role="switch" aria-checked="${oneTap}">One-tap attack<i></i></button>`}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
   }
@@ -450,7 +450,7 @@ function showMenu() {
       <li>Own ${g.goal === E.N ? 'every land' : `${g.goal} lands`} to win.</li>
       <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
-      <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed outline means poor odds, so it asks for a second tap.</li>
+      <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed ring means poor odds, so it asks for a second tap.</li>
       <li><strong>Move:</strong> shift armies once, then your turn ends.</li>
       <li>Take a land to earn a card. Three alike or three different trade for armies.</li>
     </ul>

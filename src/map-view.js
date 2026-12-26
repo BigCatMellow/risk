@@ -1,6 +1,6 @@
 // Draws the board and turns taps into land choices.
 import { LANDS, CONTINENTS, CONTINENT_LANDS } from './world.js';
-import { VIEW, SHAPES, LANES } from './map-data.js';
+import { VIEW, SHAPES, SEAMS, LANES } from './map-data.js';
 import { holdsContinent } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -13,7 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
-const LABEL_AT = { na: [194, 160], sa: [251, 298], eu: [209, 90], af: [436, 266], as: [568, 200], au: [464, 322] };
+const LABEL_AT = { na: [214, 150], sa: [262, 262], eu: [290, 40], af: [410, 226], as: [553, 188], au: [452, 276] };
 
 const node = (tag, attrs = {}, parent) => {
   const el = document.createElementNS(NS, tag);
@@ -45,11 +45,11 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const lands = [];
   const labels = {};
   for (const c of CONTINENTS) {
-    // A wide sea-coloured rim sets each continent apart whoever owns it.
     const g = node('g', {}, svg);
-    for (const t of CONTINENT_LANDS[c.id]) node('path', { class: 'halo', d: SHAPES[t].d }, g);
     for (const t of CONTINENT_LANDS[c.id]) lands[t] = node('path', { d: SHAPES[t].d, 'data-land': t, role: 'button' }, g);
   }
+  // Heavier borders set continents apart whoever owns them.
+  node('path', { class: 'seam', d: SEAMS }, svg);
   for (const c of CONTINENTS) {
     const [x, y] = LABEL_AT[c.id];
     const text = node('text', { x, y }, svg);
@@ -88,6 +88,10 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
       const b = badges[t];
       b.piece.setAttribute('d', PIECES[owner]);
+      b.g.classList.toggle('can', can.has(t));
+      b.g.classList.toggle('risky', risky.has(t));
+      b.g.classList.toggle('from', t === from);
+      b.g.style.setProperty('--c', `var(--p${owner})`);
       const n = String(g.armies[t]);
       if (b.text.textContent !== n) {
         if (b.text.textContent) {
@@ -152,7 +156,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     view.y = keep(y, h, VIEW.h);
     svg.setAttribute('viewBox', `${view.x - w / 2} ${view.y - h / 2} ${w} ${h}`);
     // Tokens grow slower than the land, so more of each land shows close up.
-    svg.style.setProperty('--token', 1.12 * view.k ** -0.45);
+    svg.style.setProperty('--token', 0.98 * view.k ** -0.45);
     if (zoomed !== view.k > 1.05) onZoom((zoomed = !zoomed));
   }
   function glideTo(k, x, y) {

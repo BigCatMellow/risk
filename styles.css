@@ -60,21 +60,18 @@ body {
 #map { display: block; width: 100%; height: 100%; touch-action: none; }
 #map text { font-family: inherit; pointer-events: none; }
 
-.halo { fill: var(--sea); stroke: var(--sea); stroke-width: 5; stroke-linejoin: round; }
+.seam { fill: none; stroke: var(--sea); stroke-width: 2.4; stroke-linejoin: round; pointer-events: none; }
 .lane { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 1 3.5; stroke-linecap: round; }
 .land {
-  fill: var(--c); stroke: var(--sea); stroke-width: 1.3; stroke-linejoin: round;
+  fill: var(--c); stroke: var(--sea); stroke-width: .8; stroke-linejoin: round;
   outline: none; transition: fill .25s, opacity .15s;
 }
 .land.can { cursor: pointer; }
 #map.focus .land:not(.can, .from, .to) { opacity: .32; }
 .edge { fill: none; pointer-events: none; stroke: none; stroke-linejoin: round; }
-.edge.can { stroke: var(--text); stroke-width: 1.3; stroke-opacity: .9; }
-.edge.can.risky { stroke-dasharray: 3 4; stroke-opacity: .7; }
-#map.focus .edge.can { stroke-width: 1.8; stroke-opacity: 1; stroke-dasharray: 3.5 2.5; }
-.edge.from, .edge.to { stroke: #fff !important; stroke-width: 2.6 !important; stroke-opacity: 1 !important; stroke-dasharray: none !important; }
-.edge.press { stroke: #fff !important; stroke-width: 3 !important; stroke-opacity: 1 !important; stroke-dasharray: none !important; fill: rgb(255 255 255 / .3); }
-.edge.key { stroke: #fff; stroke-width: 3; }
+.edge.from, .edge.to { stroke: #fff; stroke-width: 1.2; }
+.edge.press { stroke: #fff; stroke-width: 1.2; fill: rgb(255 255 255 / .3); }
+.edge.key { stroke: #fff; stroke-width: 2; }
 
 .continent { fill: var(--text-2); font-size: 9.5px; text-anchor: middle; letter-spacing: .04em; }
 .continent .bonus { font-weight: 700; font-size: 11px; }
@@ -82,7 +79,12 @@ body {
 
 .token { transform: scale(var(--token, 1)); }
 .badge { pointer-events: none; }
-.badge path { fill: var(--ink); }
+.badge path { fill: var(--ink); stroke: var(--c); stroke-width: 1.6; }
+/* The token is the tap target, so it carries the mark, not the ragged coast. */
+.badge.can path, .badge.from path { stroke: #fff; stroke-width: 2.4; }
+.badge.can.risky path { stroke-dasharray: 3 2.6; }
+.badge.from path { fill: #fff; }
+.badge.from text { fill: var(--ink); }
 .badge text { fill: var(--text); font-weight: 700; font-size: 12.5px; text-anchor: middle; }
 .badge.bump { animation: bump .22s; }
 @keyframes bump { 40% { scale: 1.3; } }
