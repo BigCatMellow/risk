@@ -1,239 +1,111 @@
-// Turns Natural Earth country outlines (public domain, via world-atlas) into
-// the simplified 42-land board. Output: src/map-data.js.
+// Turns real outlines (Natural Earth 1:10m, public domain) into the 42-land
+// board. Coasts, lakes and borders are the real ones: lands are whole countries,
+// states and provinces joined together. Output: src/map-data.js.
 //   npm install && npm run build:map
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { feature } from 'topojson-client';
+import { mergeArcs } from 'topojson-client';
 import { LANDS, NEIGHBOURS } from '../src/world.js';
 
 const require = createRequire(import.meta.url);
-const topo = JSON.parse(readFileSync(require.resolve('world-atlas/countries-50m.json')));
-
-// --- Projection -----------------------------------------------------------
-// Piecewise-linear: [degree, output scale up to the next knot]. Europe is
-// stretched so its seven lands are big enough to tap; oceans are squeezed.
-const LON = [[-170, 0.8], [-125, 1.0], [-36, 0.4], [-25, 1.4], [-12, 2.2], [40, 1.15], [60, 0.95], [95, 1.15], [150, 0.7], [191, 0]];
-const LAT = [[81, 0.9], [72, 1.65], [58, 2.5], [36, 1.3], [20, 1.55], [-12, 1.25], [-38, 0.6], [-55, 0]];
-const cumulative = (knots) => {
-  const out = [];
-  let total = 0;
-  knots.forEach(([deg, scale], i) => {
-    out.push({ deg, scale, at: total });
-    if (knots[i + 1]) total += Math.abs(knots[i + 1][0] - deg) * scale;
-  });
-  return { steps: out, total };
-};
-const invert = ({ steps }, v, sign) => {
-  let s = steps[0];
-  for (const k of steps) if (k.at <= v && k.scale) s = k;
-  return s.deg + (sign * (v - s.at)) / s.scale;
-};
-const lonAxis = cumulative(LON);
-const latAxis = cumulative(LAT);
-
-const H = 340;
-const W = Math.round(H * 1.78);
-const PAD = 5;
-const toLon = (cx) => invert(lonAxis, ((cx - PAD) / (W - 2 * PAD)) * lonAxis.total, 1);
-const toLat = (cy) => invert(latAxis, ((cy - PAD) / (H - 2 * PAD)) * latAxis.total, -1);
-
-// --- Which land does a point belong to? -----------------------------------
-const byCountry = {};
-const assign = (land, names) => names.split(',').forEach((n) => (byCountry[n.trim()] = land));
-assign('centralam', 'Mexico,Guatemala,Belize,Honduras,El Salvador,Nicaragua,Costa Rica,Panama,Cuba,Haiti,Dominican Rep.,Jamaica');
-assign('greenland', 'Greenland');
-assign('venezuela', 'Venezuela,Colombia,Guyana,Suriname');
-assign('peru', 'Peru,Bolivia,Ecuador');
-assign('brazil', 'Brazil');
-assign('argentina', 'Argentina,Chile,Uruguay,Paraguay');
-assign('iceland', 'Iceland');
-assign('britain', 'United Kingdom,Ireland');
-assign('scandinavia', 'Norway,Sweden,Finland');
-assign('neurope', 'Germany,Poland,Czechia,Netherlands,Belgium,Luxembourg,Denmark,Austria,Switzerland,Slovakia,Liechtenstein');
-assign('weurope', 'France,Spain,Portugal,Andorra');
-assign('seurope', 'Italy,Slovenia,Croatia,Bosnia and Herz.,Serbia,Montenegro,Kosovo,Albania,Macedonia,Greece,Bulgaria,Romania,Hungary,San Marino,Vatican');
-assign('ukraine', 'Ukraine,Belarus,Moldova,Lithuania,Latvia,Estonia');
-assign('nafrica', "Morocco,W. Sahara,Algeria,Tunisia,Mauritania,Mali,Niger,Senegal,Gambia,Guinea-Bissau,Guinea,Sierra Leone,Liberia,Côte d'Ivoire,Burkina Faso,Ghana,Togo,Benin,Nigeria");
-assign('egypt', 'Egypt,Libya');
-assign('eafrica', 'Sudan,S. Sudan,Ethiopia,Eritrea,Djibouti,Somalia,Somaliland,Kenya,Uganda,Tanzania,Chad,Rwanda,Burundi');
-assign('congo', 'Dem. Rep. Congo,Congo,Gabon,Eq. Guinea,Cameroon,Central African Rep.');
-assign('safrica', 'Angola,Zambia,Zimbabwe,Mozambique,Malawi,Namibia,Botswana,South Africa,Lesotho,eSwatini');
-assign('madagascar', 'Madagascar');
-assign('japan', 'Japan');
-assign('afghanistan', 'Uzbekistan,Turkmenistan,Afghanistan,Kyrgyzstan,Tajikistan,Baikonur');
-assign('mideast', 'Turkey,Syria,Lebanon,Israel,Palestine,Jordan,Iraq,Iran,Saudi Arabia,Yemen,Oman,United Arab Emirates,Qatar,Kuwait,Georgia,Armenia,Azerbaijan,Cyprus,N. Cyprus');
-assign('india', 'India,Pakistan,Nepal,Bangladesh,Bhutan,Sri Lanka,Siachen Glacier');
-assign('siam', 'Myanmar,Thailand,Laos,Vietnam,Cambodia');
-assign('mongolia', 'Mongolia,North Korea,South Korea');
-assign('newguinea', 'Papua New Guinea');
-assign('indonesia', 'Philippines,Brunei,Timor-Leste');
-
-function classify(country, lon, lat) {
-  switch (country) {
-    case 'United States of America':
-      if (lon < -141 || lat > 54) return 'alaska';
-      if (lon < -130) return null; // Hawaii
-      return lon < -98 ? 'westus' : 'eastus';
-    case 'Canada':
-      if (lon < -128 && lat < 64.5) return 'alberta';
-      if (lat > 60 && !(lon > -79 && lat < 62.6)) return 'nwt';
-      return lon < -104 ? 'alberta' : lon < -79 ? 'ontario' : 'quebec';
-    case 'France':
-      return lon < -30 ? 'venezuela' : 'weurope';
-    case 'Russia':
-      if (lon > 141) return 'kamchatka';
-      if (lon < 57) return 'ukraine';
-      if (lon < 79) return 'ural';
-      if (lon < 104) return 'siberia';
-      if (lat > 59) return 'yakutsk';
-      return lon < 122 ? 'irkutsk' : 'kamchatka';
-    case 'Kazakhstan':
-      return lon > 74 ? 'china' : 'afghanistan';
-    case 'China':
-      return lat > 41 && lon > 111 ? 'mongolia' : 'china';
-    case 'Malaysia':
-      return lon < 105 ? 'siam' : 'indonesia';
-    case 'Indonesia':
-      return lon > 130.5 ? 'newguinea' : 'indonesia';
-    case 'Australia':
-      return lon < 134 ? 'waustralia' : 'eaustralia';
-    case 'Norway':
-      return lat > 73 ? null : 'scandinavia'; // skip Svalbard
-    default:
-      return byCountry[country] ?? null;
-  }
-}
-
-// --- Rasterise --------------------------------------------------------------
-const polys = [];
-for (const f of feature(topo, topo.objects.countries).features) {
-  if (f.properties.name === 'Antarctica') continue;
-  const list = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
-  for (const raw of list) {
-    // Unwrap rings that cross the antimeridian so they stay in one piece.
-    const rings = raw.map((r) => {
-      let turn = 0;
-      return r.map(([x, y], i) => {
-        if (i && x - r[i - 1][0] > 180) turn -= 360;
-        if (i && x - r[i - 1][0] < -180) turn += 360;
-        return [x + turn, y];
-      });
-    });
-    const xs = rings[0].map((p) => p[0]);
-    const ys = rings[0].map((p) => p[1]);
-    polys.push({ name: f.properties.name, rings, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
-  }
-}
-const inside = (rings, x, y) => {
-  let hit = false;
-  for (const r of rings)
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i];
-      const [xj, yj] = r[j];
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
-    }
-  return hit;
-};
-
+const load = (path) => JSON.parse(readFileSync(require.resolve(`@motionscript/geography/data/v1/${path}.json`)));
 const ids = LANDS.map((l) => l.id);
-let grid = new Int8Array(W * H).fill(-1);
-for (let cy = PAD; cy < H - PAD; cy++) {
-  const lat = toLat(cy + 0.5);
-  for (let cx = PAD; cx < W - PAD; cx++) {
-    const raw = toLon(cx + 0.5);
-    for (const lon of [raw, raw - 360, raw + 360]) {
-      const p = polys.find(({ box, rings }) => lon >= box[0] && lon <= box[2] && lat >= box[1] && lat <= box[3] && inside(rings, lon, lat));
-      if (!p) continue;
-      // A slight wobble keeps the made-up borders from looking ruled.
-      const cutLon = raw + 1.3 * Math.sin(lat * 0.45);
-      const cutLat = lat + 0.8 * Math.sin(raw * 0.3);
-      grid[cy * W + cx] = ids.indexOf(classify(p.name, cutLon, cutLat));
-      break;
-    }
-  }
-}
 
-// Small island lands and the thin Central American strip would be too fiddly to
-// see or tap at true size, so grow them into the sea.
-const GROW = { japan: 5, indonesia: 3, newguinea: 3, britain: 2, iceland: 7, madagascar: 4, centralam: 3, siam: 1 };
-for (let pass = 0; pass < 7; pass++) {
-  const next = grid.slice();
-  for (let i = W; i < grid.length - W; i++) {
-    if (grid[i] !== -1) continue;
-    const ns = [1, -1, W, -W].map((d) => grid[i + d]);
-    const grower = ns.find((n) => n >= 0 && (GROW[ids[n]] ?? 0) > pass);
-    // Keep a strait open between a growing land and anything else.
-    const crowded = [-3, -2, 2, 3].some((k) => [grid[i + k], grid[i + k * W]].some((n) => n >= 0 && n !== grower));
-    if (grower !== undefined && !crowded) next[i] = grower;
-  }
-  grid = next;
-}
-
-// --- Clean up: soften coastlines, then drop specks ---------------------------
-const near = [];
-for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x * x + y * y <= 5) near.push(y * W + x);
-for (let pass = 0; pass < 3; pass++) {
-  const next = grid.slice();
-  for (let i = 2 * W + 2; i < grid.length - 2 * W - 2; i++) {
-    const votes = new Map();
-    for (const d of near) votes.set(grid[i + d], (votes.get(grid[i + d]) ?? 0) + 1);
-    let best = grid[i];
-    for (const [k, v] of votes) if (v > (votes.get(best) ?? 0)) best = k;
-    next[i] = best;
-  }
-  grid = next;
-}
-const seen = new Uint8Array(W * H);
-const MIN_AREA = 45;
-for (let s = 0; s < grid.length; s++) {
-  if (seen[s]) continue;
-  const comp = [s];
-  seen[s] = 1;
-  const around = new Map();
-  for (const c of comp)
-    for (const d of [1, -1, W, -W]) {
-      const n = c + d;
-      if (n < 0 || n >= grid.length) continue;
-      if (grid[n] !== grid[s]) around.set(grid[n], (around.get(grid[n]) ?? 0) + 1);
-      else if (!seen[n]) { seen[n] = 1; comp.push(n); }
-    }
-  // Specks (islets, lakes, stray border chips) take on whatever surrounds them.
-  if (comp.length < MIN_AREA) {
-    const into = [...around].sort((a, b) => b[1] - a[1])[0][0];
-    for (const c of comp) grid[c] = into;
-  }
-}
-
-// --- Trace shared borders so neighbouring lands fit exactly -------------------
-const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : grid[y * W + x]);
-const labelsAround = (x, y) => [at(x - 1, y - 1), at(x, y - 1), at(x, y), at(x - 1, y)];
-const isJunction = (x, y) => {
-  const l = labelsAround(x, y);
-  let changes = 0;
-  for (let i = 0; i < 4; i++) if (l[i] !== l[(i + 1) % 4]) changes++;
-  return changes > 2;
+// --- What each land is made of ------------------------------------------------
+// Country codes, or code-region codes where a country is shared between lands.
+const PARTS = {
+  alaska: 'US-AK',
+  nwt: 'CA-YT CA-NT CA-NU',
+  alberta: 'CA-BC CA-AB CA-SK',
+  ontario: 'CA-MB CA-ON',
+  quebec: 'CA-QC CA-NB CA-NS CA-PE CA-NL',
+  westus: 'US-WA US-OR US-CA US-NV US-ID US-MT US-WY US-UT US-CO US-AZ US-NM US-ND US-SD US-NE US-KS',
+  eastus: 'US-*',
+  centralam: 'MX GT BZ HN SV NI CR PA CU HT DO JM PR BS',
+  greenland: 'GL',
+  venezuela: 'VE CO GY SR TT GF',
+  peru: 'PE BO EC',
+  brazil: 'BR',
+  argentina: 'AR CL UY PY FK',
+  iceland: 'IS',
+  britain: 'GB IE IM',
+  scandinavia: 'NO SE FI AX',
+  neurope: 'DE PL CZ NL BE LU DK AT CH SK LI',
+  weurope: 'FR ES PT AD MC',
+  seurope: 'IT SI HR BA RS ME XK AL MK GR BG RO HU SM VA',
+  ukraine: 'UA BY MD LT LV EE RU-*',
+  nafrica: 'MA EH DZ TN MR ML NE SN GM GW GN SL LR CI BF GH TG BJ NG',
+  egypt: 'EG LY',
+  eafrica: 'SD SS ET ER DJ SO XS KE UG TZ TD RW BI',
+  congo: 'CD CG GA GQ CM CF',
+  safrica: 'AO ZM ZW MZ MW NA BW ZA LS SZ',
+  madagascar: 'MG',
+  ural: 'RU-SVE RU-CHE RU-KGN RU-TYU RU-KHM RU-YAN RU-OMS',
+  siberia: 'RU-TOM RU-NVS RU-ALT RU-AL RU-KEM RU-KK RU-KYA RU-TY',
+  yakutsk: 'RU-SA',
+  kamchatka: 'RU-AMU RU-KHA RU-PRI RU-YEV RU-MAG RU-CHU RU-KAM RU-SAK',
+  irkutsk: 'RU-IRK RU-BU RU-ZAB',
+  mongolia: 'MN KP KR CN-NM CN-HL CN-JL CN-LN',
+  japan: 'JP',
+  afghanistan: 'AF UZ TM KG TJ KZ-*',
+  china: 'CN-* TW HK MO KZ-PAV KZ-VOS KZ-ALA',
+  mideast: 'TR SY LB IL PS JO IQ IR SA YE OM AE QA KW BH GE AM AZ CY XN',
+  india: 'IN PK NP BD BT LK',
+  siam: 'MM TH LA VN KH MY-*',
+  indonesia: 'ID-* PH BN TL SG MY-12 MY-13 MY-15',
+  newguinea: 'PG ID-PA ID-PB SB',
+  waustralia: 'AU-WA AU-NT',
+  eaustralia: 'AU-* NZ',
 };
-const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-// Is there an edge leaving (x,y) in direction d with `land` on its right?
-const edge = (land, x, y, d) => {
-  const right = [at(x, y), at(x - 1, y), at(x - 1, y - 1), at(x, y - 1)][d];
-  const left = [at(x, y - 1), at(x, y), at(x - 1, y), at(x - 1, y - 1)][d];
-  return right === land && left !== land;
+const SKIP = new Set(['US-HI']);
+
+const owner = {};
+for (const [land, list] of Object.entries(PARTS)) for (const code of list.split(' ')) owner[code] = land;
+const split = new Set(Object.keys(owner).filter((c) => c.includes('-')).map((c) => c.slice(0, 2)));
+
+// --- Projection -----------------------------------------------------------------
+// Miller, the familiar wall-map look, cut through the Bering Strait, a little
+// taller to fill the screen. Gentle magnifiers sit over the crowded corners.
+const RAD = Math.PI / 180;
+const CUT = -169.2;
+const TALL = 1.08;
+const miller = (lon, lat) => [lon, (-1.25 * TALL * Math.log(Math.tan(Math.PI / 4 + 0.4 * lat * RAD))) / RAD];
+// [longitude, latitude, extra size, reach in degrees]
+const LENSES = [
+  [12, 51, 0.5, 34], // Europe
+  [122, 2, 0.45, 28], // the East Indies
+  [-86, 15, 0.35, 22], // Central America
+  [137, 37, 0.45, 15], // Japan
+].map(([lon, lat, power, reach]) => ({ at: miller(lon, lat), power, reach }));
+function project(lon, lat) {
+  const p = miller(lon, lat);
+  let [x, y] = p;
+  for (const { at, power, reach } of LENSES) {
+    const [dx, dy] = [p[0] - at[0], p[1] - at[1]];
+    const f = power * Math.exp(-(dx * dx + dy * dy) / reach ** 2);
+    x += dx * f;
+    y += dy * f;
+  }
+  return [x, y];
+}
+
+const W = 620;
+const PAD = 6;
+const NORTH = 83.7;
+const SOUTH = -56;
+const left = project(CUT, 60)[0];
+const S = (W - 2 * PAD) / (project(CUT + 359.99, 60)[0] - left);
+const top = project(-30, NORTH)[1];
+const H = Math.ceil((project(-70, SOUTH)[1] - top) * S + 2 * PAD);
+const toBoard = (lon, lat) => {
+  const [x, y] = project(lon, lat);
+  return [PAD + (x - left) * S, PAD + (y - top) * S];
 };
 
-function smooth(pts, closed) {
-  let p = pts;
-  const n = p.length;
-  if (n < 4) return p;
-  for (let pass = 0; pass < 6; pass++)
-    p = p.map((q, i) => {
-      if (!closed && (i === 0 || i === n - 1)) return q;
-      const a = p[(i - 1 + n) % n];
-      const b = p[(i + 1) % n];
-      return [(a[0] + 2 * q[0] + b[0]) / 4, (a[1] + 2 * q[1] + b[1]) / 4];
-    });
-  return p;
-}
+// --- One shared set of arcs -----------------------------------------------------
+// Every outline is a list of numbered arcs, and neighbours use the same arc for
+// their common border, so simplifying arcs keeps lands fitting exactly.
+const TOLERANCE = 0.22;
 function simplify(pts, tol) {
   if (pts.length < 3) return pts;
   const [a, b] = [pts[0], pts.at(-1)];
@@ -248,98 +120,193 @@ function simplify(pts, tol) {
   if (worst <= tol) return [a, b];
   return [...simplify(pts.slice(0, at + 1), tol).slice(0, -1), ...simplify(pts.slice(at), tol)];
 }
-
-const TOL = 0.55;
-const arcs = new Map();
-const key = (p) => p.join();
-function finishArc(pts) {
-  // The same arc is met from both sides; cache one direction and flip it.
-  const fwd = key(pts[0]) + '|' + key(pts[1]) + '|' + key(pts.at(-2)) + '|' + key(pts.at(-1));
-  const rev = key(pts.at(-1)) + '|' + key(pts.at(-2)) + '|' + key(pts[1]) + '|' + key(pts[0]);
-  if (arcs.has(rev)) return [...arcs.get(rev)].reverse();
-  if (!arcs.has(fwd)) arcs.set(fwd, simplify(smooth(pts, false), TOL));
-  return arcs.get(fwd);
+const arcs = [];
+function read(path) {
+  const file = load(path);
+  const { scale, translate } = file.transform;
+  file.arcs.forEach((flat, i) => {
+    const id = file.arcIds[i];
+    if (arcs[id]) return;
+    let [x, y] = [0, 0];
+    const pts = [];
+    for (let k = 0; k < flat.length; k += 3) {
+      x += flat[k];
+      y += flat[k + 1];
+      const lon = x * scale[0] + translate[0];
+      // Russia's far east lies past 180 degrees, on the right-hand edge.
+      pts.push(toBoard(lon < 0 && file.features[0].code.startsWith('RU') ? lon + 360 : lon, y * scale[1] + translate[1]));
+    }
+    arcs[id] = simplify(pts, TOLERANCE);
+  });
+  const id = (i) => (i < 0 ? ~file.arcIds[~i] : file.arcIds[i]);
+  return file.features.map((f) => ({ ...f, polygons: f.polygons.map((p) => p.map((r) => r.map(id))) }));
 }
 
-function tracePath(land) {
-  const used = new Set();
-  let d = '';
-  for (let sy = 0; sy <= H; sy++)
-    for (let sx = 0; sx <= W; sx++) {
-      if (!edge(land, sx, sy, 0) || used.has(`${sx},${sy},0`)) continue;
-      const ring = [];
-      let [x, y, dir] = [sx, sy, 0];
-      do {
-        used.add(`${x},${y},${dir}`);
-        ring.push([x, y]);
-        x += DIRS[dir][0];
-        y += DIRS[dir][1];
-        // Turn right first so diagonal touches split into separate rings.
-        dir = [1, 0, 3].map((t) => (dir + t) % 4).find((t) => edge(land, x, y, t));
-      } while (!(x === sx && y === sy && dir === 0));
-      const start = ring.findIndex(([a, b]) => isJunction(a, b));
-      let out;
-      if (start < 0) {
-        const loop = smooth(ring, true);
-        const half = loop.length >> 1;
-        out = [...simplify(loop.slice(0, half + 1), TOL).slice(0, -1), ...simplify([...loop.slice(half), loop[0]], TOL).slice(0, -1)];
-      } else {
-        const r = [...ring.slice(start), ...ring.slice(0, start), ring[start]];
-        out = [];
-        let from = 0;
-        for (let i = 1; i < r.length; i++)
-          if (isJunction(...r[i])) {
-            out.push(...finishArc(r.slice(from, i + 1)).slice(0, -1));
-            from = i;
-          }
-      }
-      d += 'M' + out.map(([a, b]) => `${+a.toFixed(1)} ${+b.toFixed(1)}`).join('L') + 'Z';
+const members = LANDS.map(() => []);
+for (const country of new Set(Object.keys(owner).map((c) => c.slice(0, 2)))) {
+  if (country === 'GF') continue; // read with France
+  const found = split.has(country) ? read(`states/${country}`).filter((f) => f.first) : read(`countries/${country}`).filter((f) => f.code === country);
+  if (!found.length) throw new Error(`Nothing for ${country}`);
+  for (const f of found) {
+    if (SKIP.has(f.code)) continue;
+    const land = owner[f.code] ?? owner[`${country}-*`];
+    if (!land) throw new Error(`No land for ${f.code}`);
+    for (const p of f.polygons) {
+      const [x] = arcs[p[0][0] < 0 ? ~p[0][0] : p[0][0]][0];
+      // French Guiana comes with France; other far-off islands are left out.
+      const to = country === 'FR' && x < toBoard(-30, 5)[0] ? 'venezuela' : land;
+      members[ids.indexOf(to)].push({ type: 'Polygon', arcs: p });
     }
-  return d;
+  }
 }
 
-// --- Army badge spot: the roomiest point inside each land ----------------------
-function centre(land) {
-  let best = [0, 0, -1];
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      if (at(x, y) !== land) continue;
-      let r = 1;
-      grow: for (; r < 40; r++)
-        for (let a = 0; a < 16; a++) {
-          const t = (a * Math.PI) / 8;
-          if (at(Math.round(x + r * Math.cos(t)), Math.round(y + r * Math.sin(t))) !== land) break grow;
-        }
-      if (r > best[2]) best = [x + 0.5, y + 0.5, r];
-    }
-  return best;
+const area = (r) => r.reduce((n, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return n + x * v - u * y; }, 0) / 2;
+const ISLET = 1.8; // smallest island or lake kept, in square board units
+
+/** Sew together rings cut by the date line, which runs through Chukotka. */
+function sew(rings) {
+  const on = ([x, y]) => Math.abs(x - toBoard(180, 66)[0]) < 0.3 && y < 120;
+  const out = [];
+  const cut = [];
+  for (const ring of rings) {
+    const r = ring.slice(0, -1);
+    const i = r.findIndex((p, k) => on(p) && on(r[(k + 1) % r.length]));
+    if (i < 0) { out.push(ring); continue; }
+    let run = [...r.slice(i + 1), ...r.slice(0, i + 1)]; // starts and ends on the line
+    while (on(run[1])) run = run.slice(1);
+    while (on(run.at(-2))) run = run.slice(0, -1);
+    cut.push(run);
+  }
+  while (cut.length) {
+    const a = cut.pop();
+    const j = cut.findIndex((b) => Math.abs(b[0][1] - a.at(-1)[1]) < 0.5 && Math.abs(b.at(-1)[1] - a[0][1]) < 0.5);
+    const b = j < 0 ? [] : cut.splice(j, 1)[0];
+    const whole = [...a, ...b];
+    out.push([...whole, whole[0]]);
+  }
+  return out;
 }
 
-const touching = LANDS.map(() => new Set());
-for (let y = 0; y < H; y++)
-  for (let x = 0; x < W; x++)
-    for (const o of [at(x + 1, y), at(x, y + 1)]) {
-      const c = at(x, y);
-      if (c >= 0 && o >= 0 && c !== o) { touching[c].add(o); touching[o].add(c); }
-    }
+const shapes = members.map((geometries, land) => {
+  const topology = { type: 'Topology', arcs, objects: {} };
+  const { arcs: merged } = mergeArcs(topology, geometries);
+  let rings = merged.flatMap((polygon) =>
+    polygon.map((ring) => {
+      const pts = [];
+      for (const i of ring) pts.push(...(i < 0 ? arcs[~i].slice().reverse() : arcs[i]).slice(pts.length ? 1 : 0));
+      return pts;
+    }),
+  );
+  if (ids[land] === 'kamchatka') rings = sew(rings);
+  rings = rings.filter((r) => Math.abs(area(r)) > ISLET && r.every(([x, y]) => x > 0 && x < W && y > 0 && y < H));
+  return rings.sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)));
+});
 
-const lands = LANDS.map((l, i) => ({ d: tracePath(i), at: centre(i) }));
+// --- Neighbours: which lands share a real border? -------------------------------
+const users = new Map();
+members.forEach((geometries, land) => geometries.forEach((g) => g.arcs.flat().forEach((i) => {
+  const id = i < 0 ? ~i : i;
+  if (!users.has(id)) users.set(id, new Set());
+  users.get(id).add(land);
+})));
+const shared = {};
+for (const [id, set] of users)
+  if (set.size === 2) {
+    const key = [...set].sort((a, b) => a - b).join();
+    shared[key] = (shared[key] ?? 0) + arcs[id].reduce((n, p, i, a) => n + (i ? Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) : 0), 0);
+  }
 const lanes = [];
 LANDS.forEach((l, i) => {
-  for (const n of touching[i]) if (i < n && !NEIGHBOURS[i].includes(n)) console.warn(`! ${l.id} touches ${ids[n]} but is not a neighbour`);
-  for (const n of NEIGHBOURS[i]) if (i < n && !touching[i].has(n)) lanes.push([i, n]);
+  for (let j = i + 1; j < LANDS.length; j++) {
+    const touch = (shared[[i, j]] ?? 0) > 0.8;
+    const near = NEIGHBOURS[i].includes(j);
+    if (touch && !near) console.warn(`! ${l.id} touches ${ids[j]} but is not a neighbour (${shared[[i, j]].toFixed(1)})`);
+    if (near && !touch) lanes.push([i, j]);
+  }
 });
-console.log('lanes:', lanes.map(([a, b]) => `${ids[a]}-${ids[b]}`).join(' '));
-console.log('tightest badges:', lands.map((l, i) => [ids[i], l.at[2]]).sort((a, b) => a[1] - b[1]).slice(0, 10).join(' '));
 
-writeFileSync(
-  new URL('../src/map-data.js', import.meta.url),
-  `// Generated by tools/build-map.js from Natural Earth (public domain). Do not edit.
+// --- Army token spots: roomiest point of the main landmass, then nudged apart ----
+const GAP = 28;
+const toEdge = (rings, x, y) => {
+  let [best, hit] = [Infinity, false];
+  for (const r of rings)
+    for (let i = 1; i < r.length; i++) {
+      const [ax, ay] = r[i - 1];
+      const [bx, by] = r[i];
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) hit = !hit;
+      const [dx, dy] = [bx - ax, by - ay];
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+    }
+  return hit ? best : -best;
+};
+const home = shapes.map((rings) => {
+  const xs = rings[0].map((p) => p[0]);
+  const ys = rings[0].map((p) => p[1]);
+  const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const step = Math.max(0.5, Math.max(r - l, b - t) / 50);
+  let best = [0, 0, -Infinity];
+  for (let x = l; x <= r; x += step)
+    for (let y = t; y <= b; y += step) {
+      // Among roomy points, prefer the middle.
+      const score = Math.min(14, toEdge(rings, x, y)) - 0.06 * Math.hypot(x - (l + r) / 2, y - (t + b) / 2);
+      if (score > best[2]) best = [x, y, score];
+    }
+  return best;
+});
+// Islands a token would hide keep it just offshore: [right, down].
+const OFFSHORE = { iceland: [-3, 15], britain: [-19, 1], japan: [15, 7], madagascar: [16, 3], newguinea: [6, -14] };
+for (const [id, [dx, dy]] of Object.entries(OFFSHORE)) {
+  const h = home[ids.indexOf(id)];
+  h[0] += dx;
+  h[1] += dy;
+}
+const spots = home.map(([x, y]) => [x, y]);
+for (let round = 0; round < 400; round++) {
+  spots.forEach((p, i) => { p[0] += (home[i][0] - p[0]) * 0.02; p[1] += (home[i][1] - p[1]) * 0.02; });
+  for (let i = 0; i < spots.length; i++)
+    for (let j = i + 1; j < spots.length; j++) {
+      const [dx, dy] = [spots[j][0] - spots[i][0], spots[j][1] - spots[i][1]];
+      const d = Math.hypot(dx, dy) || 0.01;
+      if (d >= GAP) continue;
+      const push = (GAP - d) / 2 / d;
+      spots[i][0] -= dx * push; spots[i][1] -= dy * push;
+      spots[j][0] += dx * push; spots[j][1] += dy * push;
+    }
+}
+
+// --- Write ------------------------------------------------------------------------
+const num = (n) => String(Math.round(n) / 10).replace(/^(-?)0\./, '$1.');
+function path(lines, open = false) {
+  return lines
+    .map((line) => {
+      let [px, py] = [0, 0];
+      let d = '';
+      for (const [x, y] of open ? line : line.slice(0, -1)) {
+        const [ix, iy] = [Math.round(x * 10), Math.round(y * 10)];
+        if (d && ix === px && iy === py) continue;
+        const [a, b] = [num(ix - px), num(iy - py)];
+        d += `${d ? (d.includes('l') ? ' ' : 'l') : 'M'}${a}${b[0] === '-' ? '' : ' '}${b}`;
+        [px, py] = [ix, iy];
+      }
+      return open ? d : `${d}Z`;
+    })
+    .join('');
+}
+// Land borders between continents, drawn heavier.
+const seams = [...users].filter(([, set]) => new Set([...set].map((t) => LANDS[t].continent)).size > 1).map(([id]) => arcs[id]);
+const moved = spots.map((p, i) => [ids[i], +Math.hypot(p[0] - home[i][0], p[1] - home[i][1]).toFixed(1)]).filter((m) => m[1] > 3).sort((a, b) => b[1] - a[1]);
+console.log(`board ${W} x ${H}; lanes: ${lanes.map(([a, b]) => `${ids[a]}-${ids[b]}`).join(' ')}`);
+console.log(`tokens moved: ${moved.join(' ')}`);
+const out = `// Generated by tools/build-map.js from Natural Earth (public domain). Do not edit.
 export const VIEW = { w: ${W}, h: ${H} };
 export const SHAPES = [
-${lands.map((l) => `  { x: ${l.at[0]}, y: ${l.at[1]}, d: '${l.d}' },`).join('\n')}
+${shapes.map((rings, i) => `  { x: ${+spots[i][0].toFixed(1)}, y: ${+spots[i][1].toFixed(1)}, d: '${path(rings)}' },`).join('\n')}
 ];
+// Land borders between continents.
+export const SEAMS = '${path(seams, true)}';
 // Neighbours that do not touch: drawn as dashed sea lanes.
 export const LANES = ${JSON.stringify(lanes)};
-`,
-);
+`;
+console.log(`${Math.round(out.length / 1024)} KB`);
+writeFileSync(new URL('../src/map-data.js', import.meta.url), out);

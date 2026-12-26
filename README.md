@@ -14,7 +14,7 @@ No build step. GitHub Pages works as is.
 - 42 lands, 2 to 6 players, lands dealt at random, starting armies spread for you.
 - Each turn: place armies, attack, one move along linked lands.
 - Armies per turn: lands ÷ 3 (minimum 3) plus continent bonuses.
-- 3 v 2 dice, defender wins ties. Blitz rolls until the land falls or you have one army left.
+- 3 v 2 dice, defender wins ties. Blitz rolls until the land falls or you have one army left. One-tap attack does this from your biggest army next door, then moves in.
 - Take a land to earn one card. Sets pay 4, 6, 8, 10, 12, 15, then +5 each. +2 armies if a card shows your land.
 - Win by holding 28 lands (quick) or all 42.
 
@@ -29,6 +29,7 @@ The game saves after every move and resumes when reopened.
 | `src/ai.js` | Computer players, using the same moves as you |
 | `src/map-view.js` | Draws the map, reads taps |
 | `src/main.js` | Turn flow, side rail, menus |
+| `src/fresh.js` | Picks up new releases on phones that kept old files |
 | `src/map-data.js` | Generated shapes (`npm run build:map`) |
 
 `npm test` checks the rules. `npm run simulate` plays computer-only games to check balance and length.

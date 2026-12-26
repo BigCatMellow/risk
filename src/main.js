@@ -3,6 +3,7 @@ import { LANDS, NEIGHBOURS } from './world.js';
 import * as E from './engine.js';
 import { aiStep } from './ai.js';
 import { createMap, PIECES } from './map-view.js';
+import { refreshIfStale } from './fresh.js';
 
 const $ = (id) => document.getElementById(id);
 const ME = 0;
@@ -10,6 +11,8 @@ const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
 const GOALS = { quick: 28, world: E.N };
 const SAVE = 'risk.save';
 const PREFS = 'risk.prefs';
+const ONE_TAP = 'risk.onetap';
+const AUTO_SKIP = 'risk.autoskip';
 
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -21,7 +24,9 @@ let ui; // what is selected; never saved
 let run = 0; // bumping this stops any computer turns still playing out
 let fast = false;
 let watching = false;
-const freshUi = () => ({ from: null, to: null, n: 0, last: null, dice: null, note: '' });
+let autoSkip = store.get(AUTO_SKIP) ?? true; // rivals' turns pass at once
+let oneTap = store.get(ONE_TAP) ?? true; // attack: tap an enemy and it is fought out
+const freshUi = () => ({ from: null, to: null, n: 0, last: null, dice: null, note: '', sure: null, hit: null });
 
 const map = createMap($('map'), { onPress: press, onHold: hold, onZoom });
 const name = (t) => LANDS[t].name;
@@ -42,6 +47,11 @@ function choices() {
   if (g.phase === 'attack') {
     const { from, to } = ui;
     const ready = mine.filter((t) => E.canAttackFrom(g, t));
+    if (oneTap) {
+      const can = new Set((from === null ? ready : [from]).flatMap((t) => E.enemiesNear(g, t)));
+      const risky = new Set([...can].filter((t) => !goodOdds(from ?? strongest(t), t)));
+      return { can, risky, tap: new Set([...ready, ...ready.flatMap((t) => E.enemiesNear(g, t))]), strict: true, from, to: ui.sure };
+    }
     // Any attacker or reachable enemy answers a tap, so near misses land well.
     const tap = new Set(ready.flatMap((t) => [t, ...E.enemiesNear(g, t)]));
     if (from === null) return { can: new Set(ready), tap };
@@ -58,7 +68,7 @@ function choices() {
 }
 
 function press(t) {
-  if (!myTurn() || !$('sheet').hidden) return;
+  if (!myTurn() || !$('sheet').hidden || performance.now() < tapAt) return;
   ui.note = '';
   if (g.phase === 'reinforce') {
     if (t === null || !g.pool) return;
@@ -86,8 +96,48 @@ function placeOne(t) {
   ui.last = t;
 }
 
+/** Your biggest army beside an enemy land, if any can attack it. */
+const strongest = (t) => NEIGHBOURS[t].filter((n) => g.owner[n] === g.turn && g.armies[n] > 1).sort((a, b) => g.armies[b] - g.armies[a])[0];
+const goodOdds = (from, to) => E.winChance(g.armies[from], g.armies[to]) >= 0.5;
+const percent = (from, to) => {
+  const odds = Math.round(E.winChance(g.armies[from], g.armies[to]) * 100);
+  return `${odds > 99 ? 'Over 99' : odds < 1 ? 'Under 1' : odds}%`;
+};
+
+/** One tap, one battle: fight to the end and move in without asking. */
+function rush(from, to) {
+  const sure = ui.sure === to;
+  ui.sure = null;
+  if (!goodOdds(from, to) && !sure) {
+    ui.sure = to;
+    ui.note = `${name(to)}: ${percent(from, to)} to win. Tap again to attack anyway.`;
+    return;
+  }
+  const r = E.blitz(g, from, to);
+  map.loss(from, r.lostA);
+  map.loss(to, r.lostD);
+  ui.from = null;
+  tapAt = performance.now() + 250; // a double tap is one attack
+  const hit = (ui.hit = { from, to });
+  setTimeout(() => {
+    if (ui.hit !== hit) return;
+    ui.hit = null;
+    update();
+  }, 900);
+  const cost = `Lost ${r.lostA}, killed ${r.lostD}.`;
+  if (!r.captured) return void (ui.note = `${name(to)} held. ${cost}`);
+  navigator.vibrate?.(30);
+  if (g.phase === 'over') return finish();
+  // The army moves on, unless the only enemies left are behind it.
+  const stay = !E.enemiesNear(g, to).length && E.enemiesNear(g, from).length;
+  E.occupy(g, stay ? g.occupy.min : g.occupy.max);
+  ui.note = `Took ${name(to)}. ${cost}${r.eliminated !== null ? ` ${g.players[r.eliminated].name} is out! You take their cards.` : ''}`;
+  map.reveal([to, ...E.enemiesNear(g, to)]);
+}
+
 function pressAttack(t) {
   ui.dice = null;
+  if (t !== ui.sure) ui.sure = null;
   if (t === null) return void (ui.from = ui.to = null);
   if (g.owner[t] === ME) {
     ui.to = null;
@@ -99,13 +149,14 @@ function pressAttack(t) {
     }
     return;
   }
-  if (ui.from !== null && NEIGHBOURS[ui.from].includes(t)) return void (ui.to = t);
+  if (ui.from !== null && NEIGHBOURS[ui.from].includes(t)) return oneTap ? rush(ui.from, t) : void (ui.to = t);
   // Tapped an enemy first: attack from the strongest land beside it.
-  const best = NEIGHBOURS[t].filter((n) => g.owner[n] === ME && g.armies[n] > 1).sort((a, b) => g.armies[b] - g.armies[a])[0];
+  const best = strongest(t);
   if (best === undefined) {
     ui.from = ui.to = null;
     ui.note = `You can't reach ${name(t)} yet.`;
-  } else [ui.from, ui.to] = [best, t];
+  } else if (oneTap) rush(best, t);
+  else [ui.from, ui.to] = [best, t];
 }
 
 function pressFortify(t) {
@@ -128,6 +179,7 @@ const limits = () => (g.phase === 'occupy' ? [g.occupy.min, g.occupy.max] : [1, 
 // Buttons share one spot under the thumb, so a double tap could spill into the
 // next phase. Ignore taps for a moment after the phase changes.
 let readyAt = 0;
+let tapAt = 0; // the same guard for map taps, after a one-tap battle
 
 const actions = {
   rest() { E.place(g, ui.last, g.pool); },
@@ -139,7 +191,12 @@ const actions = {
   attack() { E.startAttack(g); ui = freshUi(); },
   roll() { fight(E.roll(g, ui.from, ui.to)); },
   blitz() { fight(E.blitz(g, ui.from, ui.to)); },
-  back() { ui.from = ui.to = ui.dice = null; },
+  back() { ui.from = ui.to = ui.dice = ui.sure = null; },
+  oneTap() {
+    oneTap = !oneTap;
+    store.set(ONE_TAP, oneTap);
+    ui = freshUi();
+  },
   doneAttack() { E.endAttack(g); ui = freshUi(); },
   less() { ui.n = Math.max(limits()[0], ui.n - 1); },
   more() { ui.n = Math.min(limits()[1], ui.n + 1); },
@@ -156,6 +213,11 @@ const actions = {
   fortify() { E.fortify(g, ui.from, ui.to, ui.n); passOn(); },
   end() { E.endTurn(g); passOn(); },
   skip() { fast = true; },
+  autoSkip() {
+    autoSkip = !autoSkip;
+    store.set(AUTO_SKIP, autoSkip);
+    if (!myTurn()) fast = autoSkip;
+  },
   zoom() {
     if (map.isZoomed()) return map.wholeMap();
     // Zoom to what you are doing, or else to your strongest front.
@@ -204,8 +266,8 @@ function passOn() {
 async function playOthers() {
   const mine = ++run;
   const held = new Set(E.landsOf(g, ME));
-  fast = false;
-  map.wholeMap(); // rivals can strike anywhere
+  fast = autoSkip && !watching;
+  if (!fast) map.wholeMap(); // rivals can strike anywhere
   while (g.phase !== 'over' && !(g.turn === ME && g.players[ME].alive)) {
     await wait(fast ? 0 : 60);
     while (!$('sheet').hidden && mine === run) await wait(120); // paused by a menu
@@ -224,7 +286,7 @@ async function playOthers() {
       showOut();
       continue;
     }
-    if (s.type !== 'phase') update();
+    if (s.type !== 'phase' && !fast) update();
     if (!fast) await wait(PAUSE[s.type] ?? 0);
   }
   if (mine !== run) return;
@@ -237,6 +299,7 @@ async function playOthers() {
 
 // --- Drawing -----------------------------------------------------------------------------
 const btn = (act, label, kind = '', off = false) => `<button class="btn ${kind}" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
+const toggle = (act, label, on) => `<button class="btn quiet switch" data-act="${act}" role="switch" aria-checked="${on}">${label}<i></i></button>`;
 const zoomButton = () => `<button class="icon" data-act="zoom" aria-label="${map.isZoomed() ? 'Show whole map' : 'Zoom in'}"><svg viewBox="0 0 22 22"><circle cx="9" cy="9" r="7.5"/><path d="M14.5 14.5 21 21M5.5 9H12.5${map.isZoomed() ? '' : 'M9 5.5V12.5'}"/></svg></button>`;
 const note = () => (ui.note ? `<p>${ui.note}</p>` : '');
 
@@ -263,7 +326,7 @@ const duel = (from, to) => `<div class="duel" style="--ca:var(--p${g.owner[from]
 
 function railBody() {
   if (g.phase === 'over') return `<div class="say"><p>${g.players[g.winner].name === 'You' ? 'You win' : `${g.players[g.winner].name} wins`}.</p></div>${btn('menu', 'New game', 'go')}`;
-  if (!myTurn()) return `<div class="say">${note()}</div>${btn('skip', watching ? 'Skip to the end' : 'Skip to my turn', 'quiet', fast)}`;
+  if (!myTurn()) return `<div class="say">${note()}</div>${watching ? '' : toggle('autoSkip', 'Auto-skip', autoSkip)}${btn('skip', watching ? 'Skip to the end' : 'Skip to my turn', 'quiet', fast)}`;
 
   if (g.phase === 'reinforce') {
     const pay = E.income(g, ME);
@@ -283,16 +346,15 @@ function railBody() {
   if (g.phase === 'attack') {
     const { from, to } = ui;
     if (from !== null && to !== null) {
-      const odds = Math.round(E.winChance(g.armies[from], g.armies[to]) * 100);
-      return `<div class="say">${duel(from, to)}<p>${odds > 99 ? 'Over 99' : odds < 1 ? 'Under 1' : odds}% to win</p>${diceView(ui.dice)}</div>
+      return `<div class="say">${duel(from, to)}<p>${percent(from, to)} to win</p>${diceView(ui.dice)}</div>
       ${btn('back', 'Cancel', 'quiet')}${btn('roll', 'Roll once')}${btn('blitz', 'Blitz', 'go')}`;
     }
     const any = E.landsOf(g, ME).some((t) => E.canAttackFrom(g, t));
     const say = from !== null
-      ? `<p><strong>${name(from)}</strong> attacks. Tap an outlined enemy.</p>`
-      : `<p>${any ? 'Tap an enemy to attack, or pick your land first.' : 'No attacks left.'}</p>`;
-    return `<div class="say">${note()}${say}${g.captured ? '<p class="dim">Card earned this turn.</p>' : '<p class="dim">Take a land to earn a card.</p>'}</div>
-    ${from !== null ? btn('back', 'Cancel', 'quiet') : ''}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
+      ? `<p><strong>${name(from)}</strong> attacks. Tap an enemy with a white ring.</p>`
+      : `<p>${!any ? 'No attacks left.' : oneTap ? 'Tap an enemy with a white ring to attack.' : 'Tap an enemy to attack, or pick your land first.'}</p>`;
+    return `<div class="say">${note()}${oneTap && ui.note && any ? '' : say}${g.captured ? '<p class="dim">Card earned this turn.</p>' : '<p class="dim">Take a land to earn a card.</p>'}</div>
+    ${from !== null ? btn('back', 'Cancel', 'quiet') : toggle('oneTap', 'One-tap attack', oneTap)}${btn('doneAttack', 'Done attacking', from === null ? 'go' : '')}`;
   }
 
   if (g.phase === 'occupy')
@@ -302,7 +364,7 @@ function railBody() {
   if (ui.to !== null)
     return `<div class="say"><p>${name(ui.from)} to <strong>${name(ui.to)}</strong></p>${stepper()}</div>${btn('back', 'Cancel', 'quiet')}${btn('fortify', `Move ${ui.n}, end turn`, 'go')}`;
   return `<div class="say">${note()}<p>${ui.from !== null ? `From <strong>${name(ui.from)}</strong>. Tap where to send armies.` : 'One free move between your linked lands. Tap where from.'}</p></div>
-  ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : ''}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
+  ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : toggle('autoSkip', 'Auto-skip', autoSkip)}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
 }
 
 function update() {
@@ -332,6 +394,7 @@ function update() {
   }
   map.render(board, shown ? { can: new Set(), from: shown.from, to: shown.to } : view);
   if (shown) map.arrow(shown.from, shown.to);
+  else if (myTurn() && ui.hit) map.arrow(ui.hit.from, ui.hit.to);
   else map.arrow(view.focus ? view.from : null, view.focus ? view.to : null);
   if (g.phase !== 'over') store.set(SAVE, g);
 }
@@ -395,8 +458,8 @@ function showMenu() {
       <li>Own ${g.goal === E.N ? 'every land' : `${g.goal} lands`} to win.</li>
       <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
-      <li><strong>Attack:</strong> highest dice win, ties go to the defender. Blitz rolls until it's settled.</li>
-      <li><strong>Move:</strong> shift armies once, then your turn ends.</li>
+      <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed ring means poor odds, so it asks for a second tap.</li>
+      <li><strong>Move:</strong> shift armies once, then your turn ends. Turn off auto-skip there to watch rivals play.</li>
       <li>Take a land to earn a card. Three alike or three different trade for armies.</li>
     </ul>
     <div class="row">${sheetBtn('new', 'New game', 'quiet')}${full ? sheetBtn('full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'quiet') : ''}${sheetBtn('close', 'Resume', 'go')}</div>`,
@@ -416,7 +479,7 @@ function showOut() {
   openSheet(
     `<h1 id="sheet-title">You're out</h1><p>You lost your last land in round ${g.round}.</p>
     <div class="row">${sheetBtn('watch', 'Watch the rest', 'quiet')}${sheetBtn('again', 'New game', 'go')}</div>`,
-    { watch() { watching = true; closeSheet(); update(); }, again: () => showSetup(false) },
+    { watch() { watching = true; fast = false; closeSheet(); update(); }, again: () => showSetup(false) },
   );
 }
 
@@ -465,3 +528,6 @@ if (saved?.v === 1) {
   store.set(SAVE, null);
   showSetup(false);
 }
+
+// The save is already on disk, so a reload here loses nothing.
+addEventListener('load', refreshIfStale);

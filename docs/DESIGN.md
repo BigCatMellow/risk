@@ -14,8 +14,8 @@ This game helps **one person on a phone** play **a full game of Risk in short si
 
 | Tension | Choice |
 | --- | --- |
-| True geography vs tappable lands | Tappable. Europe and small islands are enlarged |
-| Classic rules vs speed | Classic rules, plus auto set-up, Blitz and a 28-land win |
+| True geography vs tappable lands | A real map (Natural Earth 1:10m coasts, lakes and borders, Miller projection) with gentle magnifiers over Europe, the East Indies, Central America and Japan. Touch does not rely on land size: each army token owns up to 20 px around it |
+| Classic rules vs speed | Classic rules, plus auto set-up, one-tap attacks and a 28-land win |
 | Showing everything vs clean map | Map holds only colour, army count and continent bonus. Words go in the rail |
 
 ## Visual direction
@@ -23,6 +23,7 @@ This game helps **one person on a phone** play **a full game of Risk in short si
 A flat board-game map: bold player colours on a deep sea, with chunky army tokens.
 
 - **Signature:** each player has a colour *and* a token shape, so ownership never depends on colour alone.
+- Tokens carry the target mark, not the coast: outlining a real coastline is noise. Tokens for small islands sit just offshore.
 - White is only for selection and targets. The filled button in your colour is the one main action.
 - Whole map by default. Pinch, drag or the magnifier gets you close; rivals' turns return to the whole map.
 - One type family, Barlow Condensed: narrow enough for the rail, clear digits.
@@ -32,6 +33,11 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 
 - **Upright phone or rotation lock:** the board turns itself sideways.
 - **Taps** choose on release. A near miss snaps to the closest land shape that can be used (35 px). On the whole map, slide to adjust before lifting.
+- **One-tap attack** (on by default, switch in the rail): tap a white-ringed enemy and your biggest neighbouring army fights to the end, then moves in. It leaves the bulk behind only when the new land has no enemies and the old one does. Tap your own land first to choose the attacker.
+  - Under 50% to win, the ring is dashed and the attack needs a second tap.
+  - These taps cannot be undone, so only taps in the sea snap, and map taps pause for 250 ms after a battle.
+  - Off: pick, see the odds, roll once or blitz, and choose how many move in.
+- **Auto-skip rivals** (on by default, switch in the Move step): rivals' turns pass at once and the map keeps your zoom. You come back to a note of the lands you lost. Off: their moves play out one by one.
 - **Close up**, choosing an attacker backs off just enough to show every target.
 - **Placing** can be undone until you start attacking.
 - **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
@@ -45,6 +51,7 @@ Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, C
 
 - Rules tests, and computer-only games to completion at 2 to 6 players.
 - Full games tapped through in Chromium at 740×340 and 375×740 with touch; 667×331 with six players; 1280×800.
+- At 412×780, one-tap attacks 12 px off a token's centre picked the right land 352 times in 352; at 16 px, 321 in 352. Zoom in for more room.
 - **Not checked:** a real iPhone or Android device, a screen reader, independent review.
 
 ## Later

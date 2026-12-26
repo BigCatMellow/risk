@@ -1,6 +1,6 @@
 // Draws the board and turns taps into land choices.
 import { LANDS, CONTINENTS, CONTINENT_LANDS } from './world.js';
-import { VIEW, SHAPES, LANES } from './map-data.js';
+import { VIEW, SHAPES, SEAMS, LANES } from './map-data.js';
 import { holdsContinent } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -13,7 +13,7 @@ export const PIECES = [
   'M0-12 10.5-4 8.5 9.5H-8.5L-10.5-4Z', // house
   'M-10-9.5H10V2L0 12.5-10 2Z', // shield
 ];
-const LABEL_AT = { na: [186, 118], sa: [212, 284], eu: [207, 66], af: [260, 244], as: [432, 222], au: [462, 296] };
+const LABEL_AT = { na: [214, 150], sa: [262, 262], eu: [290, 40], af: [410, 226], as: [553, 188], au: [452, 276] };
 
 const node = (tag, attrs = {}, parent) => {
   const el = document.createElementNS(NS, tag);
@@ -24,6 +24,7 @@ const node = (tag, attrs = {}, parent) => {
 
 const MAX_ZOOM = 4;
 const SNAP = [0, 7, 14, 21, 28, 35]; // px around a touch to search for a land
+const TOKEN = 20; // px around an army token that always means its land
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 /**
@@ -44,11 +45,11 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const lands = [];
   const labels = {};
   for (const c of CONTINENTS) {
-    // A wide sea-coloured rim sets each continent apart whoever owns it.
     const g = node('g', {}, svg);
-    for (const t of CONTINENT_LANDS[c.id]) node('path', { class: 'halo', d: SHAPES[t].d }, g);
     for (const t of CONTINENT_LANDS[c.id]) lands[t] = node('path', { d: SHAPES[t].d, 'data-land': t, role: 'button' }, g);
   }
+  // Heavier borders set continents apart whoever owns them.
+  node('path', { class: 'seam', d: SEAMS }, svg);
   for (const c of CONTINENTS) {
     const [x, y] = LABEL_AT[c.id];
     const text = node('text', { x, y }, svg);
@@ -69,12 +70,14 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   const fxLayer = node('g', {}, svg);
 
   let tappable = new Set();
+  let exact = false;
 
-  function render(g, { can = new Set(), tap = can, from = null, to = null, focus = false } = {}) {
+  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, focus = false } = {}) {
     tappable = tap;
+    exact = strict;
     svg.classList.toggle('focus', focus);
     for (let t = 0; t < LANDS.length; t++) {
-      const state = `${can.has(t) ? ' can' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
+      const state = `${can.has(t) ? ' can' : ''}${risky.has(t) ? ' risky' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
       const owner = g.owner[t];
       const el = lands[t];
       el.setAttribute('class', 'land' + state);
@@ -85,6 +88,10 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
       const b = badges[t];
       b.piece.setAttribute('d', PIECES[owner]);
+      b.g.classList.toggle('can', can.has(t));
+      b.g.classList.toggle('risky', risky.has(t));
+      b.g.classList.toggle('from', t === from);
+      b.g.style.setProperty('--c', `var(--p${owner})`);
       const n = String(g.armies[t]);
       if (b.text.textContent !== n) {
         if (b.text.textContent) {
@@ -113,9 +120,9 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     const draw = (dx) => {
       const len = Math.hypot(q.x - p.x, q.y - p.y);
       const [ux, uy] = [(q.x - p.x) / len, (q.y - p.y) / len];
-      const [x1, y1] = [p.x + dx + ux * 11, p.y + uy * 11];
-      const [x2, y2] = [q.x + dx - ux * 17, q.y - uy * 17];
-      if (len > 32) {
+      const [x1, y1] = [p.x + dx + ux * 12, p.y + uy * 12];
+      const [x2, y2] = [q.x + dx - ux * 18, q.y - uy * 18];
+      if (len > 40) {
         node('path', { class: 'arrow under', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
         node('path', { class: 'arrow', d: `M${x1} ${y1}L${x2} ${y2}` }, arrowLayer);
       }
@@ -128,7 +135,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
 
   function loss(t, n) {
     if (!n) return;
-    const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 12 }, fxLayer);
+    const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 16 }, fxLayer);
     el.textContent = `−${n}`;
     setTimeout(() => el.remove(), 1000);
   }
@@ -149,7 +156,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     view.y = keep(y, h, VIEW.h);
     svg.setAttribute('viewBox', `${view.x - w / 2} ${view.y - h / 2} ${w} ${h}`);
     // Tokens grow slower than the land, so more of each land shows close up.
-    svg.style.setProperty('--token', view.k ** -0.45);
+    svg.style.setProperty('--token', 0.98 * view.k ** -0.45);
     if (zoomed !== view.k > 1.05) onZoom((zoomed = !zoomed));
   }
   function glideTo(k, x, y) {
@@ -203,7 +210,18 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
       const t = document.elementFromPoint(x, y)?.dataset?.land;
       return t === undefined ? null : +t;
     };
+    // The token is what people aim at, so it beats whatever coast or border is under it.
+    let close = null;
+    let gap = TOKEN;
+    badges.forEach(({ g }, t) => {
+      const b = g.getBoundingClientRect();
+      const d = Math.hypot(b.x + b.width / 2 - clientX, b.y + b.height / 2 - clientY);
+      if (d < gap) [close, gap] = [t, d];
+    });
+    if (close !== null && (exact || tappable.has(close))) return close;
     const direct = probe(clientX, clientY);
+    // When a tap commits at once, only taps in the sea may snap.
+    if (exact && direct !== null) return direct;
     for (const r of SNAP)
       for (let i = 0; i < (r ? 12 : 1); i++) {
         const t = probe(clientX + r * Math.cos((i * Math.PI) / 6), clientY + r * Math.sin((i * Math.PI) / 6));
