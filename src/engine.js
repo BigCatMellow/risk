@@ -31,13 +31,16 @@ const need = (ok, why) => {
 /**
  * players: [{ name, human, level }]; goal: lands needed to win.
  * Lands are dealt at random and starting armies are spread for you.
+ * supply: standing supply lines take the place of the one move per turn.
  */
-export function newGame({ players, goal = N, seed = (Math.random() * 2 ** 32) | 0 }) {
+export function newGame({ players, goal = N, supply = false, seed = (Math.random() * 2 ** 32) | 0 }) {
   need(START_ARMIES[players.length], 'Risk needs 2 to 6 players');
   const g = {
     v: 1,
     seed,
     goal,
+    supply,
+    lines: [], // supply lines: { p, path: [from, ..., to], held: { land: armies waiting at a break } }
     players: players.map((p) => ({ ...p, cards: [], alive: true })),
     owner: Array(N).fill(0),
     armies: Array(N).fill(1),
@@ -198,6 +201,9 @@ function capture(g, from, to, diceUsed, result) {
   const loser = g.owner[to];
   g.owner[to] = g.turn;
   g.captured = true;
+  // Losing the start of a line ends it. Losing any other land on it only breaks it.
+  g.lines = g.lines?.filter((l) => l.path[0] !== to);
+  g.lines?.forEach((l) => delete l.held[to]);
   result.captured = true;
   const max = g.armies[from] - 1;
   g.occupy = { from, to, min: Math.min(diceUsed, max), max };
@@ -238,6 +244,7 @@ export function endAttack(g) {
 /** One move along your own connected lands, then the turn is over. */
 export function fortify(g, from, to, n) {
   need(g.phase === 'fortify', 'Not moving armies now');
+  need(!g.supply, 'Armies move by supply line in this game');
   need(g.owner[from] === g.turn && connected(g, from).has(to), 'Those lands are not connected');
   need(n > 0 && n < g.armies[from], 'Leave at least one army behind');
   g.armies[from] -= n;
@@ -245,8 +252,10 @@ export function fortify(g, from, to, n) {
   endTurn(g);
 }
 
+/** Ends the turn. Returns what the supply lines moved: [{ path, n }]. */
 export function endTurn(g) {
   need(g.phase === 'fortify', 'Finish attacking first');
+  const moved = g.supply ? runLines(g) : [];
   if (g.captured) {
     if (!g.deck.length) g.deck = shuffle(g, g.discard.splice(0));
     if (g.deck.length) g.players[g.turn].cards.push(g.deck.pop());
@@ -259,6 +268,88 @@ export function endTurn(g) {
   g.phase = 'reinforce';
   g.pool = income(g, g.turn).total;
   g.placed = [];
+  return moved;
+}
+
+// --- Supply lines -----------------------------------------------------------------------
+
+export const linesOf = (g, p) => (g.lines ?? []).filter((l) => l.p === p);
+export const lineFrom = (g, t) => (g.lines ?? []).find((l) => l.path[0] === t);
+export const isCut = (g, line) => line.path.some((t) => g.owner[t] !== line.p);
+
+/** The shortest chain of the owner's lands from one land to another, or null. */
+function route(g, from, to) {
+  const came = new Map([[from, null]]);
+  for (const [t] of came) {
+    if (t === to) {
+      const path = [];
+      for (let s = to; s !== null; s = came.get(s)) path.unshift(s);
+      return path;
+    }
+    for (const n of NEIGHBOURS[t]) if (g.owner[n] === g.owner[from] && !came.has(n)) came.set(n, t);
+  }
+  return null;
+}
+
+/** Set a standing line. Each land starts one line at most, so this also reroutes. */
+export function setLine(g, from, to) {
+  need(g.supply && g.phase === 'fortify', 'Not setting supply lines now');
+  need(g.owner[from] === g.turn && from !== to, 'Start from your own land');
+  const path = route(g, from, to);
+  need(path, 'Those lands are not connected');
+  dropLine(g, from);
+  // Lines can feed each other, but not in a circle: the newest one wins.
+  for (let l = lineFrom(g, to); l; l = lineFrom(g, l.path.at(-1))) {
+    if (l.path.at(-1) !== from) continue;
+    dropLine(g, l.path[0]);
+    break;
+  }
+  const line = { p: g.turn, path, held: {} };
+  g.lines.push(line);
+  return line;
+}
+
+export function dropLine(g, from) {
+  g.lines = g.lines.filter((l) => l.path[0] !== from);
+}
+
+/**
+ * Spare armies travel to the end of their line, or to the last land before a break.
+ * The start sends all but one, and so do stops with no enemy beside them. Other
+ * stops keep their garrison and pass on only what was waiting there for the line.
+ */
+function runLines(g) {
+  const lines = linesOf(g, g.turn);
+  const moved = [];
+  const done = new Set();
+  const run = (line) => {
+    if (done.has(line)) return;
+    done.add(line);
+    const { path, held } = line;
+    lines.filter((l) => l.path.at(-1) === path[0]).forEach(run); // feeders first
+    let carry = 0;
+    let start = 0;
+    path.forEach((t, i) => {
+      if (g.owner[t] !== g.turn) return;
+      const end = i === path.length - 1;
+      if (end || g.owner[path[i + 1]] !== g.turn) {
+        if (!carry) return;
+        g.armies[t] += carry;
+        if (!end) held[t] = (held[t] ?? 0) + carry;
+        moved.push({ path: path.slice(start, i + 1), n: carry });
+        carry = 0;
+        return;
+      }
+      const spare = g.armies[t] - 1;
+      const send = i === 0 || !enemiesNear(g, t).length ? spare : Math.min(spare, held[t] ?? 0);
+      delete held[t];
+      if (send && !carry) start = i;
+      g.armies[t] -= send;
+      carry += send;
+    });
+  };
+  lines.forEach(run);
+  return moved;
 }
 
 // --- Odds ------------------------------------------------------------------------------

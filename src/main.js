@@ -60,6 +60,10 @@ function choices() {
   if (g.phase === 'occupy') return { can: new Set(), from: g.occupy.from, to: g.occupy.to, focus: true };
   if (g.phase === 'fortify') {
     const { from, to } = ui;
+    if (g.supply && from === null) {
+      const linked = mine.filter((t) => E.connected(g, t).size);
+      return { can: new Set(linked.filter((t) => g.armies[t] > 1 || E.lineFrom(g, t))), tap: new Set(linked) };
+    }
     if (from === null) return { can: new Set(mine.filter((t) => g.armies[t] > 1 && E.connected(g, t).size)) };
     const can = E.connected(g, from);
     return { can, tap: new Set([from, ...can]), from, to, focus: true };
@@ -171,13 +175,19 @@ function pressAttack(t) {
 function pressFortify(t) {
   if (t === null || t === ui.from) return void (ui.from = ui.to = null);
   if (ui.from !== null && E.connected(g, ui.from).has(t)) {
+    if (g.supply) {
+      E.setLine(g, ui.from, t);
+      ui.note = `Line set: ${name(ui.from)} to ${name(t)}. It runs every time you end your turn.`;
+      ui.from = null;
+      return;
+    }
     ui.to = t;
     ui.n = g.armies[ui.from] - 1;
     return;
   }
   ui.from = ui.to = null;
   if (g.owner[t] !== ME) ui.note = 'Pick one of your own lands.';
-  else if (g.armies[t] < 2) ui.note = `${name(t)} has no spare armies.`;
+  else if (!g.supply && g.armies[t] < 2) ui.note = `${name(t)} has no spare armies.`;
   else if (!E.connected(g, t).size) ui.note = `${name(t)} isn't linked to your other lands.`;
   else ui.from = t;
 }
@@ -223,7 +233,12 @@ const actions = {
     if (g.phase === 'attack') ui.from = [to, from].find((t) => E.canAttackFrom(g, t)) ?? null;
   },
   fortify() { E.fortify(g, ui.from, ui.to, ui.n); passOn(); },
-  end() { E.endTurn(g); passOn(); },
+  dropLine() {
+    E.dropLine(g, ui.from);
+    ui = freshUi();
+    ui.note = 'Line removed.';
+  },
+  end() { passOn(E.endTurn(g)); },
   skip() { pace = 'instant'; },
   autoSkip() {
     autoSkip = !autoSkip;
@@ -275,17 +290,27 @@ const PAUSE = {
 };
 const LONG_ROUND = 20; // battles after which quick turns speed up again
 
-function passOn() {
-  ui = freshUi();
-  playOthers();
-}
+const CONVOY = 550; // ms to watch your own supply arrive
 
-async function playOthers() {
+function passOn(moved = []) {
+  ui = freshUi();
+  playOthers(moved);
+}
+const myCuts = () => E.linesOf(g, ME).filter((l) => E.isCut(g, l)).map((l) => l.path[0]);
+
+async function playOthers(moved = []) {
   const mine = ++run;
+  const before = { cuts: myCuts(), lines: E.linesOf(g, ME).length };
   const held = new Set(E.landsOf(g, ME));
   pace = autoSkip && !watching ? 'quick' : 'slow';
   let battles = 0;
   map.wholeMap(); // rivals can strike anywhere
+  if (moved.length) {
+    update();
+    map.convoy(moved, CONVOY);
+    await wait(CONVOY);
+    if (mine !== run) return;
+  }
   while (g.phase !== 'over' && !(g.turn === ME && g.players[ME].alive)) {
     await wait(PAUSE[pace].step);
     while (!$('sheet').hidden && mine === run) await wait(120); // paused by a menu
@@ -316,6 +341,7 @@ async function playOthers() {
   if (g.phase === 'over') return finish();
   const lost = [...held].filter((t) => g.owner[t] !== ME);
   if (lost.length) ui.note = `Lost ${lost.slice(0, 2).map(name).join(', ')}${lost.length > 2 ? ` and ${lost.length - 2} more` : ''}.`;
+  if (myCuts().some((t) => !before.cuts.includes(t)) || E.linesOf(g, ME).length < before.lines) ui.note += ' Supply line cut!';
   update();
 }
 
@@ -382,11 +408,30 @@ function railBody() {
   if (g.phase === 'occupy')
     return `<div class="say">${note()}<p>You took <strong>${name(g.occupy.to)}</strong>. Move in how many?</p>${stepper()}</div>${btn('occupy', `Move ${ui.n} in`, 'go')}`;
 
+  if (g.supply) return supplyBody();
+
   // fortify
   if (ui.to !== null)
     return `<div class="say"><p>${name(ui.from)} to <strong>${name(ui.to)}</strong></p>${stepper()}</div>${btn('back', 'Cancel', 'quiet')}${btn('fortify', `Move ${ui.n}, end turn`, 'go')}`;
   return `<div class="say">${note()}<p>${ui.from !== null ? `From <strong>${name(ui.from)}</strong>. Tap where to send armies.` : 'One free move between your linked lands. Tap where from.'}</p></div>
   ${ui.from !== null ? btn('back', 'Cancel', 'quiet') : toggle('autoSkip', 'Quick turns', autoSkip)}${btn('end', 'End turn', ui.from === null ? 'go' : '')}`;
+}
+
+function supplyBody() {
+  const lines = E.linesOf(g, ME);
+  if (ui.from !== null) {
+    const line = E.lineFrom(g, ui.from);
+    return `<div class="say"><p>From <strong>${name(ui.from)}</strong>. Tap where its armies should go.</p>${line ? `<p class="dim">Now feeds ${name(line.path.at(-1))}.</p>` : ''}</div>
+    ${line ? btn('dropLine', 'Remove line', 'quiet') : ''}${btn('back', 'Cancel', 'quiet')}`;
+  }
+  const cut = lines.find((l) => E.isCut(g, l));
+  const idle = lines.find((l) => !E.isCut(g, l) && !E.enemiesNear(g, l.path.at(-1)).length && !E.lineFrom(g, l.path.at(-1)));
+  const say = note()
+    || (cut ? `<p>The line to ${name(cut.path.at(-1))} is cut. Armies wait at the break. Retake it, or tap ${name(cut.path[0])} to reroute.</p>`
+      : idle ? `<p>${name(idle.path.at(-1))} is no longer at the front. Tap it to extend the line.</p>`
+        : `<p>${lines.length ? 'Tap a land to add or change a line.' : 'Tap a back land, then a front land, to link them.'}</p>`);
+  return `<div class="say">${say}<p class="dim">${lines.length ? `${plural(lines.length, 'line', 'lines')} set.` : 'Spare armies then move up every turn.'}</p></div>
+  ${toggle('autoSkip', 'Quick turns', autoSkip)}${btn('end', 'End turn', 'go')}`;
 }
 
 function update() {
@@ -396,7 +441,7 @@ function update() {
   rail.style.setProperty('--c', `var(--p${g.turn})`);
   rail.innerHTML = `<div class="top"><span class="who">${g.turn === ME ? 'Your turn' : g.players[g.turn].name}</span>
     ${myTurn() ? zoomButton() : ''}<button class="icon" data-act="menu" aria-label="Menu"><svg viewBox="0 0 22 22"><path d="M1 4H21M1 11H21M1 18H21"/></svg></button></div>
-    <ol class="steps">${['Place', 'Attack', 'Move'].map((s, i) => `<li${i === step ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>${railBody()}`;
+    <ol class="steps">${['Place', 'Attack', g.supply ? 'Supply' : 'Move'].map((s, i) => `<li${i === step ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>${railBody()}`;
   if (focused) (rail.querySelector(`[data-act="${focused}"]:not(:disabled)`) ?? rail.querySelector('.go'))?.focus();
 
   $('players').innerHTML = g.players
@@ -415,6 +460,7 @@ function update() {
     board.armies[g.occupy.to] = ui.n;
   }
   map.render(board, shown ? { can: new Set(), from: shown.from, to: shown.to } : view);
+  map.supply((g.lines ?? []).map((l) => ({ path: l.path, owner: l.p, mine: l.p === ME, lost: new Set(l.path.filter((t) => g.owner[t] !== l.p)) })));
   if (shown) map.arrow(shown.from, shown.to);
   else if (myTurn() && ui.hit) map.arrow(ui.hit.from, ui.hit.to);
   else map.arrow(view.focus ? view.from : null, view.focus ? view.to : null);
@@ -452,17 +498,18 @@ function radios(field, label, options, chosen) {
 }
 
 function showSetup(canClose) {
-  const p = { rivals: 3, level: 'normal', goal: 'quick', ...store.get(PREFS) };
+  const p = { rivals: 3, level: 'normal', goal: 'quick', mode: 'classic', ...store.get(PREFS) };
   openSheet(
     `<h1 id="sheet-title">Risk</h1>
     ${radios('rivals', 'Opponents', [1, 2, 3, 4, 5].map((n) => [n, n]), p.rivals)}
     ${radios('level', 'Skill', [['easy', 'Easy'], ['normal', 'Normal']], p.level)}
     ${radios('goal', 'Win with', [['quick', '28 lands'], ['world', 'All 42 lands']], p.goal)}
+    ${radios('mode', 'Armies move', [['classic', 'Classic'], ['supply', 'Supply lines']], p.mode)}
     <div class="row">${canClose ? sheetBtn('close', 'Back', 'quiet') : ''}${sheetBtn('start', 'Start game', 'go')}</div>`,
     {
       start() {
         const read = (f) => $('sheet').querySelector(`[name=${f}]:checked`).value;
-        const prefs = { rivals: +read('rivals'), level: read('level'), goal: read('goal') };
+        const prefs = { rivals: +read('rivals'), level: read('level'), goal: read('goal'), mode: read('mode') };
         store.set(PREFS, prefs);
         start(prefs);
       },
@@ -481,7 +528,9 @@ function showMenu() {
       <li>Pinch to zoom, drag to look around. The magnifier does both in one tap.</li>
       <li><strong>Place:</strong> lands and whole continents earn armies each turn.</li>
       <li><strong>Attack:</strong> highest dice win, ties go to the defender. With one-tap attack, tap an enemy to fight it out. A dashed ring means poor odds, so it asks for a second tap.</li>
-      <li><strong>Move:</strong> shift armies once, then your turn ends. Turn off quick turns there to watch rivals play slowly.</li>
+      <li>${g.supply
+        ? '<strong>Supply:</strong> link a back land to a front land. Spare armies move up every time you end your turn. Stops beside an enemy keep theirs. If a rival takes a land on the line, armies wait at the break. Cut rivals\' lines too.'
+        : '<strong>Move:</strong> shift armies once, then your turn ends.'} Turn off quick turns there to watch rivals play slowly.</li>
       <li>Take a land to earn a card. Three alike or three different trade for armies.</li>
     </ul>
     <div class="row">${sheetBtn('new', 'New game', 'quiet')}${full ? sheetBtn('full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'quiet') : ''}${sheetBtn('close', 'Resume', 'go')}</div>`,
@@ -518,10 +567,11 @@ function finish() {
 }
 
 // --- Start -------------------------------------------------------------------------------------
-function deal({ rivals, level, goal }) {
+function deal({ rivals, level, goal, mode }) {
   return E.newGame({
     players: Array.from({ length: rivals + 1 }, (_, i) => ({ name: NAMES[i], level })),
     goal: GOALS[goal],
+    supply: mode === 'supply',
   });
 }
 function start(prefs) {
