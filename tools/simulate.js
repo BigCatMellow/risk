@@ -1,38 +1,48 @@
 // Plays computer-only games to check balance and length.
 //   npm run simulate -- [games]
-import { newGame } from '../src/engine.js';
+import { newGame, isClosing, crownsOf } from '../src/engine.js';
 import { aiStep } from '../src/ai.js';
 
 const games = Number(process.argv[2] ?? 200);
-function run(levels, goal, seed, supply) {
-  const g = newGame({ players: levels.map((level, i) => ({ name: `P${i}`, level })), goal, seed, supply });
-  let steps = 0;
-  while (g.phase !== 'over' && g.round <= 200) { aiStep(g); steps++; }
-  return { g, steps };
-}
-for (const [label, levels, goal, supply] of [
-  ['4 normal, 28 lands', Array(4).fill('normal'), 28],
-  ['4 normal, 42 lands', Array(4).fill('normal'), 42],
-  ['2 normal, 42 lands', Array(2).fill('normal'), 42],
-  ['6 normal, 42 lands', Array(6).fill('normal'), 42],
-  ['3 easy, 42 lands', Array(3).fill('easy'), 42],
-  ['1 normal v 3 easy, 28 lands', ['normal', 'easy', 'easy', 'easy'], 28],
-  ['Supply: 4 normal, 28 lands', Array(4).fill('normal'), 28, true],
-  ['Supply: 2 normal, 42 lands', Array(2).fill('normal'), 42, true],
-  ['Supply: 6 normal, 42 lands', Array(6).fill('normal'), 42, true],
-  ['Supply: 1 normal v 3 easy, 28 lands', ['normal', 'easy', 'easy', 'easy'], 28, true],
+for (const [label, levels] of [
+  ['2 normal', Array(2).fill('normal')],
+  ['3 normal', Array(3).fill('normal')],
+  ['4 normal', Array(4).fill('normal')],
+  ['5 normal', Array(5).fill('normal')],
+  ['6 normal', Array(6).fill('normal')],
+  ['4 easy', Array(4).fill('easy')],
+  ['1 normal v 3 easy', ['normal', 'easy', 'easy', 'easy']],
 ]) {
   const wins = levels.map(() => 0);
   const rounds = [];
   let first = 0;
-  let stuck = 0;
+  let stands = 0; // times someone was one turn from winning
+  let foiled = 0; // and was stopped
+  let behind = 0; // winner was not leading on points (now + next turn) halfway through
+  let gap = 0; // points between first and second
   for (let s = 0; s < games; s++) {
-    const { g } = run(levels, goal, s * 7919, supply);
-    if (g.phase !== 'over') { stuck++; continue; }
+    const g = newGame({ players: levels.map((level, i) => ({ name: `P${i}`, level })), seed: s * 7919 });
+    const closing = new Set();
+    const history = [];
+    let turn = g.turn;
+    while (g.phase !== 'over' && g.round <= 100) {
+      aiStep(g);
+      if (g.turn === turn) continue;
+      turn = g.turn;
+      history.push(g.players.map((p, i) => p.score + crownsOf(g, i).length));
+      g.players.forEach((_, i) => {
+        if (isClosing(g, i)) { if (!closing.has(i)) stands++; closing.add(i); } else if (closing.delete(i)) foiled++;
+      });
+    }
+    if (g.phase !== 'over') continue;
     wins[g.winner]++;
     if (g.winner === g.first) first++;
     rounds.push(g.round);
+    const half = history[history.length >> 1];
+    if (half[g.winner] < Math.max(...half)) behind++;
+    gap += g.players[g.winner].score - Math.max(...g.players.filter((_, i) => i !== g.winner).map((p) => p.score));
   }
   rounds.sort((a, b) => a - b);
-  console.log(`${label}: wins ${wins.join('/')}, first-player ${((100 * first) / games).toFixed(0)}%, rounds median ${rounds[rounds.length >> 1]} p90 ${rounds[Math.floor(rounds.length * 0.9)]}, unfinished ${stuck}`);
+  const pc = (n) => `${((100 * n) / games).toFixed(0)}%`;
+  console.log(`${label}: rounds median ${rounds[rounds.length >> 1]} p90 ${rounds[Math.floor(rounds.length * 0.9)]} max ${rounds.at(-1)}, wins ${wins.join('/')}, first player ${pc(first)}, about to win ${(stands / games).toFixed(1)} a game (${((100 * foiled) / stands).toFixed(0)}% stopped), behind at half-time ${pc(behind)}, won by ${(gap / games).toFixed(1)}, unfinished ${games - rounds.length}`);
 }

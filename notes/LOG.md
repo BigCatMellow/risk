@@ -24,3 +24,26 @@ Times are play.mjs estimates (1.3 s a tap plus watching), so they leave out thin
 - *Annoyed:* taking Scandinavia from Britain marched the whole garrison off my own crown, leaving 1. I needed the Move step just to put them back.
 - *Annoyed:* again Done attacking / End turn every turn, and 6 to 12 taps to split armies between two fronts. "3 cards, no set yet" again.
 - *Confused:* rivals left their own crowns with 1 army. Easy pickings, looks stupid.
+
+### Changed after play 2: score when *you* end your turn, and a turn with no phases
+1. **Crowns score as your turn ends** (was: as it begins), and the crown that reaches the goal wins on the spot. Now you win with your own tap. Goal 12. Simulated 4 players: median 11 rounds became 7, p90 8, max 10; "about to win" moments per game 5.6 became 1.4, about half of them stopped.
+2. **One screen per turn.** Tap your lands and the armies split evenly between them, tap an enemy to fight (tapping an enemy first sends everything there), End turn. Gone: Place/Attack/Move steps, Done attacking, Put all, Undo, hold-to-place, the move-in stepper, Roll once v Blitz, the one-tap switch, the quick-turns switch, goal and mode at set-up.
+3. **Armies with no enemy beside them march to the nearest front** when you end your turn. This is what supply lines did for me with no lines to draw, so the optional supply mode went too.
+4. **Cards are just a count**: every third brings armies, 5 then 10, 15 for that player. No symbols (never shown anyway), no set hunting, no button. Was a shared 4, 6, 8, 10 scale where the turn order decided who got the big one.
+- One-tap attacks out of a crown land leave 3 behind.
+
+## Play 3: one-screen turns, classic dice
+**Lost in R7 to Gold, 12 to 11. 37 taps, 1.2 min.**
+- *Exciting:* best finish yet. At 8 points with 2 crowns I had 15 armies (10 from cards) and needed both Japan and Madagascar **that turn** to win from behind. China, Mongolia, Japan fell; Madagascar held with 2 left. Gold then took Central America for its 12th. Without that I would have won next turn.
+- *Annoyed (dice):* first battle of the game, 7 against 5: **lost 6, killed 0**. The deciding one, 6 against 3 (77%): **lost 5, killed 1**. Two of my seven real battles decided the game and neither was a decision. Exactly the complaint people have about Risk.
+- *Confused:* Gold on 9 with 2 crowns could win next turn by grabbing one more. Nothing said so; I only noticed by adding up.
+- *Confused:* the "Gold wins" sheet covered the map in the same instant. I had to ask what happened.
+- *Annoyed:* 7 armies stuck on Eastern Australia for four turns: crown lands did not send anyone to the front.
+- *Liked:* taps halved and I never missed the removed steps. "End turn +2" with crowns on the button is the whole game in one label.
+
+### Changed after play 3: fair dice, and warnings
+1. **Every battle is rolled three times and the middle result counts.** Plain dice, same for everyone, odds shown include it. Freak results fade: losing 7 v 5 without killing more than one goes from 1 in 26 to about 1 in 240 (200,000 trials); 8 v 3 fails 2% instead of 9%; near-even fights stay open (7 v 5: 64% to 70%).
+   - *Thrown away:* "sure things are sure" (90% becomes certain). A cliff at 89% needs explaining. *Also thrown away:* drawing faces from a shuffled bag, because the odds shown would then be slightly untrue.
+2. **Warnings:** "Gold can win by taking one more crown", "Gold wins next turn! Take Japan or Madagascar", score lit up in the list. The winning move stays on screen 1.3 s before the result, which names it.
+3. Crown lands send all but 3 to the front. Rivals stop attacking out of their own crowns with nothing left to guard them.
+- Going first: this made 1 v 1 worse (88% to the first player in simulation; untouched game 69%). Later players now start with a few extra armies on their crowns: 6 in 1 v 1, 2 a seat with three, 1 a seat otherwise. Now 58% / 34% / 25% / 18% / 17% for 2 to 6 players.
