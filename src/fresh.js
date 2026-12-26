@@ -5,7 +5,7 @@ const KEY = 'risk.files';
 
 export async function refreshIfStale() {
   let busy = false;
-  addEventListener('pointerdown', () => (busy = true), { once: true, capture: true });
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => (busy = true), { once: true, capture: true });
   try {
     const own = performance
       .getEntriesByType('resource')

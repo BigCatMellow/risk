@@ -45,6 +45,22 @@ Pick one at set-up. **Crowns** is quick, **Conquest** rewards bold sweeps you ca
 
 The game saves after every move and resumes when reopened.
 
+## Keyboard
+
+| Key | Does |
+| --- | --- |
+| Space | End turn |
+| M | Move armies |
+| U or Ctrl+Z | Undo |
+| + and − | Change how many armies move or stay |
+| C | Cash cards |
+| S | Skip rivals' turns |
+| Z | Zoom in or out |
+| Esc | Cancel, or open and close the menu |
+| Enter | Main button of a menu |
+
+Tab, Enter and Space also reach every land and button. Hints show only on devices with a mouse.
+
 ## Code
 
 | File | Job |

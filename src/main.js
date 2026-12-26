@@ -280,7 +280,7 @@ const actions = {
     Object.assign(ui, { spread: [], from: null, sure: null, note: '', moving: { from: strategy() && ui.from !== null && g.armies[ui.from] > 1 && E.connected(g, ui.from).size ? ui.from : null } });
   },
   stop() {
-    ui.moving = null;
+    if (ui.moving) return (ui.moving = null); // cancelling a move leaves the order before it alone
     if (strategy() && g.raised !== null) E.undoRaise(g);
     else if (g.move) E.undoFortify(g);
   },
@@ -303,6 +303,43 @@ $('stage').addEventListener('click', (e) => {
   actions[b.dataset.act]();
   update();
 });
+
+// --- Keyboard ------------------------------------------------------------------------
+// A key presses the button it stands for, so it can only do what the rail offers now.
+const KEYS = { ' ': 'end', m: 'move', u: 'stop', c: 'cash', s: 'skip', z: 'zoom', '+': 'more', '=': 'more', '-': 'less' };
+let tabbing = false; // moving around with Tab: Space and Enter then belong to what has focus
+addEventListener('pointerdown', () => (tabbing = false), true);
+addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') tabbing = true;
+  const key = e.key.toLowerCase();
+  const undo = key === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
+  if ((e.ctrlKey || e.metaKey || e.altKey) && !undo) return;
+  const focus = document.activeElement;
+  if (!$('sheet').hidden) {
+    const b = key === 'escape' ? '[data-do=close]' : key === 'enter' && focus.tagName !== 'BUTTON' ? '.go' : null;
+    if (!b || e.repeat) return;
+    e.preventDefault();
+    $('sheet').querySelector(b)?.click();
+    return;
+  }
+  const act = undo ? 'stop' : KEYS[key];
+  if (!act && key !== 'escape') return;
+  if (key === ' ' && tabbing && focus !== document.body) return;
+  // The last thing clicked still has focus, and must not take the key as well.
+  e.preventDefault();
+  e.stopPropagation();
+  if (!tabbing) focus.blur();
+  if (e.repeat && act !== 'more' && act !== 'less') return;
+  const button = (a) => $('rail').querySelector(`[data-act=${a}]`);
+  if (key === 'escape') {
+    if (ui.moving) button('stop').click();
+    else if (myTurn() && (ui.from !== null || ui.sure !== null)) press(null);
+    else button('menu').click();
+  } else if (act === 'end' && button('end')?.disabled) {
+    ui.note = 'Place your armies first.';
+    update();
+  } else button(act)?.click();
+}, true);
 
 /** One more or one fewer: armies in the move, or armies left behind after a win. */
 function step(by) {
@@ -405,7 +442,8 @@ async function playOthers(moved = []) {
 }
 
 // --- Drawing -----------------------------------------------------------------------------
-const btn = (act, label, kind = '', off = false) => `<button class="btn ${kind}" data-act="${act}"${off ? ' disabled' : ''}>${label}</button>`;
+const HINTS = { end: 'Space', move: 'M', stop: 'U', cash: 'C', skip: 'S' }; // keys shown on buttons, with a mouse only
+const btn = (act, label, kind = '', off = false) => `<button class="btn ${kind}" data-act="${act}"${off ? ' disabled' : ''}>${label}${HINTS[act] ? ` <kbd aria-hidden="true">${act === 'stop' && ui.moving ? 'Esc' : HINTS[act]}</kbd>` : ''}</button>`;
 const zoomButton = () => `<button class="icon" data-act="zoom" aria-label="${map.isZoomed() ? 'Show whole map' : 'Zoom in'}"><svg viewBox="0 0 22 22"><circle cx="9" cy="9" r="7.5"/><path d="M14.5 14.5 21 21M5.5 9H12.5${map.isZoomed() ? '' : 'M9 5.5V12.5'}"/></svg></button>`;
 const note = () => (ui.note ? `<p>${ui.note}</p>` : '');
 
@@ -524,9 +562,6 @@ function openSheet(html, buttons = {}) {
     const b = e.target.closest('[data-do]');
     if (b) buttons[b.dataset.do]();
   };
-  sheet.onkeydown = (e) => {
-    if (e.key === 'Escape' && buttons.close) buttons.close();
-  };
   sheet.firstChild.focus({ preventScroll: true });
 }
 function closeSheet() {
@@ -588,6 +623,7 @@ function showMenu() {
       <li><strong>End turn:</strong> armies with no enemy beside them march to the front.</li>
       <li>Pinch to zoom, drag to look around.</li>
     </ul>`}
+    <p class="keys"><kbd>Space</kbd> end turn, ${ground() ? '<kbd>M</kbd> move armies, <kbd>U</kbd> undo, <kbd>+</kbd> <kbd>−</kbd> change armies, ' : ''}${ground() && !strategy() ? '<kbd>C</kbd> cash cards, ' : ''}<kbd>S</kbd> skip rivals, <kbd>Z</kbd> zoom, <kbd>Esc</kbd> cancel or menu</p>
     <div class="row">${sheetBtn('new', 'New game', 'quiet')}${full ? sheetBtn('full', document.fullscreenElement ? 'Exit full screen' : 'Full screen', 'quiet') : ''}${sheetBtn('close', 'Resume', 'go')}</div>`,
     {
       close: closeSheet,

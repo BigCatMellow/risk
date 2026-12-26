@@ -162,6 +162,13 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .step .btn { font-size: 24px; }
 .btn:active { filter: brightness(1.2); }
 .btn:disabled { opacity: .4; }
+/* Key hints: only where there is a mouse, so most likely a keyboard. */
+kbd, .keys { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  kbd { display: inline-block; padding: 1px 5px; border: 1px solid; border-radius: 3px; font: inherit; font-size: 13px; line-height: 1.1; vertical-align: 1px; }
+  .btn kbd { margin-left: 4px; opacity: .7; }
+  .panel .keys { display: block; max-width: none; font-size: 17px; line-height: 1.5; color: var(--text-2); }
+}
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 
 /* --- Sheets: set-up, menu, result ------------------------------------------------ */
