@@ -65,22 +65,18 @@ Tried and left out: cut-off armies starving and card values that grow all game (
 
 ## Strategy, the planning game
 
-James loved Conquest but felt it still rewarded aggression over strategy. Conquest stays; Strategy is a separate game.
+James loved Conquest but felt it still rewarded aggression over strategy. Conquest stays; Strategy is a separate game. Its first version scored continents and took dice from position. A playtest replaced it, see [notes](playtest/strategy/README.md).
 
-- **Why Conquest favours aggression:** one big army always rolls three dice, may attack without end, and every land taken helps. So Strategy changes those three things.
-- **Position beats size.** Attack dice come from how many of your lands touch the target. You surround first, then strike.
-- **Three orders.** An attack costs the move or the army you could have had instead.
-- **Points for leading continents,** counted when your turn comes back. Holding on pays every round; a raid that is thrown back pays nothing.
-- **Armies are scarce,** because continents pay points and not armies. Losses last.
-- Odds show under each target. A white die marks a land that defends with one die.
+- **One idea: the shape of your land.** Only your biggest joined group scores, so a thin line is a risk and one capture can halve a leader.
+- **Three orders.** Fresh armies cost an order, so greed is paid for in defence.
+- **Ordinary dice.** Dice from position hid why a big army lost; now only cut-off lands differ, and a white die marks them.
+- **No blind attacks.** Odds show on every land in reach. Under 5% is refused, under 50% asks again.
 
-Simulated, one seat trying each style against a bold, a steady and a careful rival, first to 160, 1,000 games each (par 25%): steady and careful won 22%, rushing 11%, never attacking 13%. The rest of the wins went to the rivals, who plan too. Median 15 rounds. Rushing is not punished against a single rival, nor against Easy rivals.
-
-Tried and left out: a falling number of lands to hold (sitting still won 30%), a growing bonus for long leads, three defence dice, and two armies per saved order (each made rushing no worse or the board too still).
+Simulated with 4 players, 200 games a style (par 25%): careful 34%, steady 32%, bold 12%, rushing 4%, never attacking 10%. Median 15 rounds, longest tenth 18. Rushing still works against a single rival.
 
 ## How these rules were chosen
 
-Four designers each played and reworked their own copy from a different idea, then two fresh judges played all four without notes. Both put Crowns first. See [playtest](playtest/README.md).
+Four designers each played and reworked their own copy from a different idea, then two fresh judges played all four without notes. Both put Crowns first. See [playtest](playtest/README.md). Strategy was chosen the same way.
 
 ## Checked
 

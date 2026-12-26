@@ -1,5 +1,5 @@
 // Screen flow: whose turn it is, what a tap means now, and what the rail shows.
-import { LANDS, NEIGHBOURS, CONTINENTS } from './world.js';
+import { LANDS, NEIGHBOURS } from './world.js';
 import * as E from './engine.js';
 import { aiStep } from './ai.js';
 import { createMap, PIECES, CROWN } from './map-view.js';
@@ -10,7 +10,7 @@ const ME = 0;
 const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
 const SAVE = 'risk.save';
 const PREFS = 'risk.prefs';
-const SCORES = [[120, '120'], [160, '160'], [200, '200, long']]; // Strategy: points to win
+const LENGTHS = [[0.75, 'Short'], [1, 'Normal'], [1.4, 'Long']]; // Strategy: how far to play, times the usual goal
 const LANDS_GOALS = { 24: 6, 28: 10, 34: 14 }; // Conquest: lands to hold, and the last round before that falls
 const GOALS = [[12, '12, quick'], [20, '20'], [30, '30, long']]; // crown points to win
 
@@ -56,14 +56,15 @@ function choices() {
   }
   if (g.move && !strategy() || g.orders === 0) return { can: new Set(), tap: new Set(LANDS.keys()), strict: true, from: g.move?.from ?? null, picked: g.move ? [g.move.to] : [] };
   if (ground() && g.pool) return { can: new Set(mine), tap: new Set(LANDS.keys()), strict: true, picked: ui.spread };
-  const from = ui.from;
+  const from = attacker();
   // Next-door enemies, and any crown you would probably reach.
   const near = new Set((from === null ? mine.filter(ready) : [from]).flatMap((t) => E.enemiesNear(g, t)));
   const crowns = g.crowns.filter((t) => g.owner[t] !== ME && plan(t)?.odds >= 0.5);
-  const can = new Set([...near, ...crowns]);
+  const can = new Set([...(strategy() ? [...near].filter((t) => plan(t)?.odds >= HOPELESS) : near), ...crowns]);
   const risky = new Set([...near].filter((t) => plan(t).odds < 0.5));
-  const odds = ground() && from !== null ? new Map([...near].map((t) => [t, Math.max(1, Math.min(99, Math.round(plan(t).odds * 100)))])) : null;
-  return { can, risky, odds, tap: new Set(LANDS.keys()), strict: true, from, picked: placing() ? ui.spread : [], to: ui.sure };
+  // Strategy always shows the odds: your best attack on each land, or that of the land you chose.
+  const odds = strategy() || ground() && from !== null ? new Map([...near].map((t) => [t, Math.max(1, Math.min(99, Math.round(plan(t).odds * 100)))])) : null;
+  return { can, risky, odds, tap: new Set(LANDS.keys()), strict: true, from: ui.from, picked: placing() ? ui.spread : [], to: ui.sure };
 }
 
 function press(t) {
@@ -76,6 +77,7 @@ function press(t) {
   else if (g.move && !strategy()) ui.note = 'You have moved, so no more attacks. Undo the move to fight on.';
   else if (g.owner[t] !== ME) pressEnemy(t);
   else if (placing()) share(t);
+  else if (strategy()) t === ui.from ? raise(t) : (ui.from = t);
   else if (t === ui.from) ui.from = null;
   else if (ready(t)) ui.from = t;
   else {
@@ -85,6 +87,14 @@ function press(t) {
   update();
   showReach();
 }
+
+/** Strategy: a second tap on your own land is an order for fresh armies there. */
+function raise(t) {
+  E.raise(g, t);
+  ui.lead = [t];
+}
+/** The land you chose to attack from. In Strategy you can choose one with nobody to spare, to arm it. */
+const attacker = () => (ui.from !== null && g.armies[ui.from] + g.pool > 1 ? ui.from : null);
 
 /** This turn's armies are split evenly between the lands you tap; tap one again to drop it. */
 function share(t) {
@@ -104,7 +114,7 @@ function showReach() {
 }
 
 /** How to take an enemy land: { path, odds }. Straight from next door if you can, or fighting through. */
-function plan(t, from = ui.from) {
+function plan(t, from = attacker()) {
   const next = from !== null ? (NEIGHBOURS[from].includes(t) ? from : undefined) : strongest(t);
   if (next === undefined && ground()) return null; // there, every step is its own decision
   const path = next !== undefined ? [next, t] : E.pathTo(g, ME, t, g.pool, from)?.path;
@@ -119,6 +129,12 @@ function plan(t, from = ui.from) {
 function strongest(t) {
   const near = NEIGHBOURS[t].filter((n) => g.owner[n] === g.turn && ready(n)).sort((a, b) => g.armies[b] - g.armies[a]);
   const good = near.filter((n) => E.chance(g, g.armies[n] + g.pool, t) >= 0.5);
+  if (strategy() && !good.some((n) => ui.lead.includes(n))) {
+    // Send whoever is least needed where they stand, if they are likely enough to win.
+    const sure = good.filter((n) => E.chance(g, g.armies[n], t) >= 0.7);
+    const needed = (n) => E.enemiesNear(g, n).reduce((k, e) => (e === t ? k : k + g.armies[e]), 0);
+    return (sure.length ? sure : good).sort((a, b) => needed(a) - needed(b))[0] ?? near[0];
+  }
   return good.find((n) => ui.lead.includes(n)) ?? good.find((n) => !g.crowns.includes(n)) ?? near[0];
 }
 const percent = (odds) => {
@@ -158,6 +174,7 @@ async function rush({ path, odds }) {
 const STEP = 260; // ms between battles on the way to a far-off land
 
 function fight(from, to, goingOn) {
+  const sides = `${g.armies[from]} against ${g.armies[to]}`;
   const r = E.blitz(g, from, to);
   map.loss(from, r.lostA);
   map.loss(to, r.lostD);
@@ -169,7 +186,7 @@ function fight(from, to, goingOn) {
     ui.hit = null;
     update();
   }, 900);
-  const cost = `Lost ${r.lostA}, killed ${r.lostD}.`;
+  const cost = strategy() ? `${sides}: lost ${r.lostA}, killed ${r.lostD}.` : `Lost ${r.lostA}, killed ${r.lostD}.`;
   if (!r.captured) {
     ui.note = `${name(to)} held. ${cost}`;
     return false;
@@ -203,15 +220,36 @@ function pressMove(t) {
   else ui.note = `${name(t)} has no army to spare.`;
 }
 
+const HOPELESS = 0.05; // Strategy: attacks below this are not offered
 function pressEnemy(t) {
   if (ground() && g.pool) {
     ui.note = 'Place your armies first.';
     return;
   }
-  const way = plan(t) ?? plan(t, null);
+  const next = plan(t);
+  const way = next ?? plan(t, null);
+  if (way && strategy()) {
+    const [a] = way.path;
+    if (way.odds < HOPELESS) {
+      ui.from = a;
+      ui.note = `No attack: ${name(a)} has ${Math.round(way.odds * 100) || 'under 1'}% to take ${name(t)}.`;
+      return;
+    }
+    // Ask when it is a gamble, or when another land than the one you chose would go.
+    if (ui.sure !== t && (way.odds < 0.5 || !next)) {
+      Object.assign(ui, { from: a, sure: t, note: `${name(a)} has ${percent(way.odds)} to take ${name(t)}. Tap it again to attack.` });
+      tapAt = performance.now() + 600; // a double tap is not a yes
+      return;
+    }
+    ui.sure = t;
+  }
+  const { from } = ui;
   ui.from = null;
-  if (way) rush(way);
-  else ui.note = ground() ? `${name(t)} is not next to an army of yours.` : `You can't reach ${name(t)} now.`;
+  if (way) {
+    rush(way);
+    if (ui.sure === t) ui.from = from; // only warned: the land you chose is still the one to go
+  }
+  else ui.note = ground() ? NEIGHBOURS[t].some((n) => g.owner[n] === ME) ? `Your lands next to ${name(t)} need 2+ armies to attack.` : `${name(t)} is not next to a land of yours.` : `You can't reach ${name(t)} now.`;
 }
 
 // --- Buttons -----------------------------------------------------------------------
@@ -225,7 +263,10 @@ const actions = {
       E.startAttack(g);
     }
     const moved = E.endTurn(g);
-    if (g.phase === 'over') return finish();
+    if (g.phase === 'over') {
+      ui.note = '';
+      return finish();
+    }
     ui = freshUi();
     playOthers(moved);
   },
@@ -236,11 +277,12 @@ const actions = {
   },
   move() {
     if (placing()) E.startAttack(g);
-    Object.assign(ui, { spread: [], from: null, sure: null, note: '', moving: { from: null } });
+    Object.assign(ui, { spread: [], from: null, sure: null, note: '', moving: { from: strategy() && ui.from !== null && g.armies[ui.from] > 1 && E.connected(g, ui.from).size ? ui.from : null } });
   },
   stop() {
     ui.moving = null;
-    if (g.move) E.undoFortify(g);
+    if (strategy() && g.raised !== null) E.undoRaise(g);
+    else if (g.move) E.undoFortify(g);
   },
   less: () => step(-1),
   more: () => step(1),
@@ -299,7 +341,8 @@ function warning() {
 function claims() {
   const say = g.players.flatMap((p, i) => {
     if (i === ME || !E.isClaiming(g, i)) return [];
-    if (strategy()) return `${p.name} wins next turn! Break their lead in ${CONTINENTS.filter((c) => E.leader(g, c.id).p === i).map((c) => c.name).join(' or ')}.`;
+    const need = g.scoreGoal - p.score; // lands in a group that are enough
+    if (strategy()) return `${p.name} wins next turn! ${need > 1 ? `Cut their group to under ${need} lands.` : 'Only knocking them out stops it.'}`;
     return `${p.name} wins next turn! Take ${plural(E.landsOf(g, i).length - E.nextGoal(g, i) + 1, 'land', 'lands')} back.`;
   });
   return say.join(' ');
@@ -417,10 +460,16 @@ function conquestRail() {
   return `<div class="say">${note()}${ui.from !== null ? `<p><strong>${name(ui.from)}</strong> attacks. Tap an enemy.</p>` : ''}${claim}${left}
     ${left || claim ? '' : `<p class="dim">${g.captured ? 'You earn a card this turn.' : 'Take a land to earn a card.'}</p>`}</div>${move}${end()}`;
 }
-/** Strategy after placing: three orders, each an attack or a move. */
+/** Strategy: one thing to know at the start of each of your first turns. */
+const LESSONS = [
+  'Grow <strong>one joined group</strong>. Each land in it scores a point every turn. The % is your chance to take a land.',
+  '<strong>Cut a rival in two</strong> and only their bigger part scores. Cut-off lands are weaker.',
+  `<strong>Guard your narrow spots.</strong> Tap your land twice for +${E.RAISE} armies.`,
+];
+/** Strategy: three orders, each fresh armies, an attack or a move. */
 function ordersRail() {
   const left = g.orders;
-  const end = btn('end', `End turn${left ? ` <span class="gain">+${plural(left, 'army', 'armies')}</span>` : ''}`, 'go');
+  const end = btn('end', 'End turn', left ? 'quiet' : 'go');
   if (ui.moving)
     return `<div class="say">${note()}<p>${ui.moving.from === null ? 'Tap the land to move from.' : `Move from <strong>${name(ui.moving.from)}</strong>. Tap where to.`}</p></div>${btn('stop', 'Cancel', 'quiet')}`;
   const { from, to, n } = g.move ?? {};
@@ -428,12 +477,15 @@ function ordersRail() {
   const adjust = ui.from !== null ? '' : g.move
     ? `<p class="dim">${name(from)} to ${name(to)}:</p>${stepper(n, 1, n + g.armies[from] - 1)}`
     : a + b > 2 ? `<p class="dim">Stay behind in ${name(g.trail.from)}:</p>${stepper(a, 1, a + b - 1)}` : '';
-  const tip = E.isClaiming(g, ME) ? '<p><strong>Keep these leads until your next turn and you win.</strong></p>'
-    : ui.from !== null ? `<p><strong>${name(ui.from)}</strong> attacks. You roll a die for each of your lands touching the target, up to 3.</p>`
-      : left && !adjust ? '<p>Attack or move. Orders you save bring an army each next turn.</p>' : '';
+  const lesson = left === E.ORDERS && ui.from === null && !ui.note && LESSONS[g.round - 1];
+  const tip = E.isClaiming(g, ME) ? '<p><strong>Keep your group this big until your next turn and you win.</strong></p>'
+    : lesson ? `<p>${lesson}</p>`
+    : ui.sure !== null ? ''
+    : left && ui.from !== null ? `<p><strong>${name(ui.from)}</strong>${attacker() === null ? '' : ' attacks'}.<br>Tap it again: +${E.RAISE} armies.</p>`
+      : left && !adjust && !ui.note ? `<p>Tap an enemy: attack.<br>Tap your land twice: +${E.RAISE} armies.</p>` : '';
   const move = left && E.landsOf(g, ME).some((t) => g.armies[t] > 1) ? btn('move', 'Move armies', 'quiet') : '';
   return `<div class="say"><div class="big"><b>${left}</b><span>${left === 1 ? 'order' : 'orders'}<br>left</span></div>${note()}${adjust}${tip}</div>
-    ${g.move && ui.from === null ? btn('stop', 'Undo move', 'quiet') : ''}${move}${end}`;
+    ${g.move || g.raised !== null ? btn('stop', 'Undo', 'quiet') : ''}${move}${end}`;
 }
 const total = () => g.pool + g.placed.reduce((n, [, k]) => n + k, 0);
 
@@ -492,8 +544,8 @@ function radios(field, label, options, chosen) {
 
 const rule = (goal) => `Hold crowns ${CROWNLET}. Each one scores a point when you end your turn. First to ${goal} wins.`;
 const CONQUEST_RULE = 'Slow-burn strategy. Take enough lands, then still hold them when your next turn starts.';
-const STRATEGY_RULE = 'Plan ahead. Three orders a turn, and your dice come from your position. Lead continents to score.';
-const DEFAULTS = { mode: 'crowns', rivals: 3, level: 'normal', points: 20, hold: 28, score: 160 };
+const STRATEGY_RULE = 'Keep your lands joined. Each turn, every land in your biggest joined group scores a point.';
+const DEFAULTS = { mode: 'crowns', rivals: 3, level: 'normal', points: 20, hold: 28, length: 1 };
 function showSetup(canClose) {
   const p = { ...DEFAULTS, ...store.get(PREFS) };
   openSheet(
@@ -504,12 +556,12 @@ function showSetup(canClose) {
     ${radios('level', 'Skill', [['easy', 'Easy'], ['normal', 'Normal']], p.level)}
     <div data-for="crowns">${radios('points', 'Play to', GOALS, p.points)}</div>
     <div data-for="conquest">${radios('hold', 'Hold', Object.keys(LANDS_GOALS).map((n) => [n, `${n} lands`]), p.hold)}</div>
-    <div data-for="strategy">${radios('score', 'Play to', SCORES, p.score)}</div>
+    <div data-for="strategy">${radios('length', 'Length', LENGTHS, p.length)}</div>
     <div class="row">${canClose ? sheetBtn('close', 'Back', 'quiet') : ''}${sheetBtn('start', 'Start game', 'go')}</div>`,
     {
       start() {
         const read = (f) => $('sheet').querySelector(`[name=${f}]:checked`).value;
-        const prefs = { mode: read('mode'), rivals: +read('rivals'), level: read('level'), points: +read('points'), hold: +read('hold'), score: +read('score') };
+        const prefs = { mode: read('mode'), rivals: +read('rivals'), level: read('level'), points: +read('points'), hold: +read('hold'), length: +read('length') };
         store.set(PREFS, prefs);
         start(prefs);
       },
@@ -552,12 +604,10 @@ function showMenu() {
 const tempers = () => g.players.filter((p, i) => i !== ME && p.alive).map((p) => `${p.name} is ${p.temper}`).join(', ');
 function strategyHelp() {
   return `<ul>
-    <li><strong>Score:</strong> as your turn starts, each continent where you have the most lands pays its number. Hold all of it: double. First to ${g.scoreGoal} wins.</li>
-    <li><strong>Orders:</strong> ${E.ORDERS} a turn, each an attack or a move. Saved ones bring an army each.</li>
-    <li><strong>Your dice:</strong> one per land of yours touching the target, up to 3. So surround it.</li>
-    <li><strong>Their dice:</strong> 2, or 1 if no land of theirs touches it (white die).</li>
-    <li><strong>Armies:</strong> 1 per 3 joined lands. Faded lands are cut off.</li>
-    <li>${tempers()}.</li>
+    <li><strong>Score:</strong> as your turn starts, a point for each land in your biggest joined group. Faded lands are cut off. First to ${g.scoreGoal} wins.</li>
+    <li><strong>${E.ORDERS} orders a turn:</strong> each one adds ${E.RAISE} armies to a land, attacks next door, or moves armies through joined lands.</li>
+    <li><strong>Cut-off lands</strong> (faded, white die) score nothing and defend with one die. So cut rivals in two, and guard your own narrow spots.</li>
+    <li><strong>Dice:</strong> you roll 3, they roll 2. Odds show round the land you tap.</li>
   </ul>`;
 }
 function conquestHelp() {
@@ -595,12 +645,12 @@ function finish(last = '') {
 
 // --- Start -------------------------------------------------------------------------------------
 const playAgain = () => start({ ...DEFAULTS, ...store.get(PREFS) });
-function deal({ mode, rivals, level, points, hold, score }) {
+function deal({ mode, rivals, level, points, hold, length }) {
   return E.newGame({
     players: Array.from({ length: rivals + 1 }, (_, i) => ({ name: NAMES[i], level, human: i === ME })),
     mode,
     crowns: points,
-    points: score,
+    points: Math.round((E.GOAL[rivals + 1] * length) / 10) * 10,
     lands: hold,
     steady: LANDS_GOALS[hold],
   });
@@ -622,7 +672,7 @@ function resume() {
 }
 
 const saved = store.get(SAVE);
-if (saved?.v === 2) {
+if (saved?.v === 2 && (saved.mode !== 'strategy' || saved.raised !== undefined)) {
   g = saved;
   resume();
 } else {

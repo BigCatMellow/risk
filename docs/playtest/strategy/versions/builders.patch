@@ -1,0 +1,830 @@
+diff --git a/README.md b/README.md
+index e7df0a9..b20840b 100644
+--- a/README.md
++++ b/README.md
+@@ -36,10 +36,12 @@ Pick one at set-up. **Crowns** is quick, **Conquest** rewards bold sweeps you ca
+ 
+ ## Strategy
+ 
+-- **Score** as your turn *starts*: each continent where you have the most lands pays its number, double if you hold all of it. A tie pays nobody. First to 120, 160 or 200 wins.
+-- **Three orders a turn**, each an attack or a move between joined lands. Each one saved brings an army next turn.
+-- **Your dice come from position:** one for each of your lands touching the target, up to 3. The defender rolls 2, or 1 if none of their lands touch it (white die).
+-- **Armies are scarce:** 1 for every 3 lands in your biggest joined group. Continents pay points, not armies. No cards.
++- **Cities pay their size** as your turn *starts*. First to 50, 70 or 100 wins.
++- **Building** takes armies from the land the city stands on: 2 for size 1, then 3, 4, 5 and so on for each size more. One army must stay. There is room for one city in each continent.
++- **Take a city and it is yours**, size and all.
++- **Three orders a turn**, each an attack, a move between joined lands, or a build.
++- **Dice:** 3 v 2. A land with none of its owner's lands touching it defends with 1 (white die).
++- **Armies:** 1 for every 3 lands in your biggest joined group, at least 3. Continents bring none. No cards.
+ - Home regions, leaving armies behind and the rivals' tempers work as in Conquest.
+ 
+ The game saves after every move and resumes when reopened.
+diff --git a/src/ai-strategy.js b/src/ai-strategy.js
+index 42ef9be..a258e91 100644
+--- a/src/ai-strategy.js
++++ b/src/ai-strategy.js
+@@ -1,6 +1,6 @@
+ // Computer opponents for Strategy. They weigh each order by the board it leaves
+ // behind, counterattacks included. Each has a temper: how much of that risk it sees.
+-import { CONTINENTS, CONTINENT_LANDS, LANDS, NEIGHBOURS } from './world.js';
++import { LANDS, NEIGHBOURS } from './world.js';
+ import * as E from './engine.js';
+ 
+ /** fear: weight on what rivals could take back; min: lowest chance they attack at. */
+@@ -10,7 +10,9 @@ export const TEMPER = {
+   careful: { fear: 1.1, min: 0.6 },
+ };
+ const AHEAD = 4; // rounds of income a holding is worth
+-const POINT = 2; // armies a point is worth
++let look = 0; // rounds left, worked out once a step
++const POINT = 1.5; // armies a point is worth
++const LOOK = 7; // rounds a city is expected to pay, at most
+ const CROWDED = 0.8; // armies a land; above this, one more army matters less than ground
+ const temper = (g, p) => TEMPER[g.players[p].temper] ?? TEMPER.steady;
+ const easy = (g, p) => g.players[p].level === 'easy';
+@@ -32,7 +34,7 @@ function worth(g, p, fear) {
+   g.players.forEach((q, i) => {
+     const lands = E.landsOf(g, i);
+     if (!lands.length) return;
+-    const pay = Math.max(1, E.supplied(g, i).length / 3);
++    const pay = Math.max(3, E.supplied(g, i).length / 3);
+     const armies = lands.reduce((n, t) => n + g.armies[t], 0);
+     if (i === p) {
+       v += AHEAD * pay + army * armies;
+@@ -40,32 +42,44 @@ function worth(g, p, fear) {
+     } else {
+       v -= (AHEAD * pay + army * armies) * 0.2;
+       const near = (q.score + E.points(g, i)) / g.scoreGoal; // the closer to winning, the more they must be stopped
+-      v -= POINT * E.points(g, i) * (0.3 + near ** 3);
++      v -= 2 * E.points(g, i) * near ** 3;
+       if (near >= 1) v -= 60;
+     }
+   });
+-  // Lands I expect to still hold when my turn comes round, against the best rival, in each continent.
++  // Cities, at what they should pay before the game ends if nobody comes for them.
++  const pays = POINT * look;
+   let mine = 0;
+-  for (const c of CONTINENTS) {
+-    const list = CONTINENT_LANDS[c.id];
+-    const count = g.players.map(() => 0);
+-    let sure = 0;
+-    for (const t of list) g.owner[t] === p ? (sure += 1 - risks[t]) : count[g.owner[t]]++;
+-    const lead = sure - Math.max(...count);
+-    mine += c.bonus / (1 + Math.exp(-2.5 * (lead - 0.5)));
+-    if (sure > list.length - 1) mine += c.bonus * (sure - list.length + 1);
++  for (const t of CITY_LANDS(g)) {
++    const size = g.cities[t];
++    if (g.owner[t] === p) {
++      mine += size * (1 - risks[t]);
++      v += pays * size * (1 - risks[t]);
++      continue;
++    }
++    // A rival's: the more of its neighbours are mine, the sooner it falls.
++    const grip = NEIGHBOURS[t].filter((n) => g.owner[n] === p).length;
++    let reach = 0; // how ready I am to take it
++    for (const n of NEIGHBOURS[t]) if (g.owner[n] === p && g.armies[n] > 1) reach = Math.max(reach, E.chance(g, Math.min(60, g.armies[n]), t, p));
++    const q = g.players[g.owner[t]];
++    const ahead = Math.max(0, q.score - others(g, g.owner[t])) / g.scoreGoal; // whoever is ahead is everyone's target
++    v -= pays * size * (LEAD * ahead + 1) * (0.35 - 0.08 * Math.min(3, grip) - 0.4 * reach);
+   }
+-  v += POINT * mine;
+   if (g.players[p].score + mine >= g.scoreGoal) v += 60;
+   return v;
+ }
++/** The average score of everyone but this player. */
++const others = (g, p) => (g.players.reduce((n, q) => n + q.score, 0) - g.players[p].score) / (g.players.length - 1);
++const LEAD = 6; // how much harder rivals go for whoever is ahead
++const CITY_LANDS = (g) => LANDS.flatMap((_, t) => (g.cities[t] ? [t] : []));
++/** Rounds the game still has in it, at the pace of whoever is nearest to winning. */
++const left = (g) => Math.min(LOOK, ...g.players.map((q, i) => (g.scoreGoal - q.score) / Math.max(3, E.points(g, i))));
+ 
+ /** Try a change on the board, read a number, put it back. */
+ function what(g, lands, change, read) {
+-  const old = lands.map((t) => [t, g.owner[t], g.armies[t]]);
++  const old = lands.map((t) => [t, g.owner[t], g.armies[t], g.cities[t]]);
+   change();
+   const out = read();
+-  for (const [t, o, n] of old) [g.owner[t], g.armies[t]] = [o, n];
++  for (const [t, o, n, c] of old) [g.owner[t], g.armies[t], g.cities[t]] = [o, n, c];
+   return out;
+ }
+ 
+@@ -81,7 +95,7 @@ function bestAttack(g, p, only = null) {
+     for (const to of E.enemiesNear(g, from)) {
+       const d = g.armies[to];
+       const odds = E.chance(g, a, to, p);
+-      if (odds < (E.isClaiming(g, g.owner[to]) ? 0.15 : min)) continue;
++      if (odds < (E.isClaiming(g, g.owner[to]) && g.cities[to] ? 0.15 : min)) continue;
+       const [sent, most] = E.diceFor(g, to, p);
+       const left = Math.max(2, Math.round(a - d * COST[most][sent]));
+       const win = what(g, [from, to], () => {
+@@ -90,12 +104,29 @@ function bestAttack(g, p, only = null) {
+       const lose = what(g, [from, to], () => {
+         [g.armies[from], g.armies[to]] = [1, Math.max(1, Math.round(d * 0.4))];
+       }, () => worth(g, p, fear));
+-      const gain = odds * win + (1 - odds) * lose - now - 1; // an unused order is an army
++      const gain = odds * win + (1 - odds) * lose - now - 1; // not worth it for next to nothing
+       if (gain > 0 && (!best || gain > best.gain)) best = { from, to, gain };
+     }
+   }
+   return best;
+ }
++/** What a city on this land would add, or 0 where none can go. */
++function cityGain(g, p, t) {
++  if (!E.canBuild(g, t)) return 0;
++  const { fear } = temper(g, p);
++  return what(g, [t], () => { g.armies[t] -= E.cost(g, t); g.cities[t]++; }, () => worth(g, p, fear)) - worth(g, p, fear) - 1;
++}
++/** Is there, or could there be, a city here? */
++const siteFor = (g, t) => g.cities[t] || E.cityIn(g, LANDS[t].continent) < 0;
++/** The best land for a city now: { at, gain }, or null. */
++function bestSite(g, p) {
++  let best = null;
++  for (const at of E.landsOf(g, p)) {
++    const gain = cityGain(g, p, at);
++    if (gain > (best?.gain ?? 0)) best = { at, gain };
++  }
++  return best;
++}
+ /** Armies lost for each one beaten, by defending and attacking dice. */
+ const COST = { 1: { 1: 1.4, 2: 0.73, 3: 0.52 }, 2: { 1: 2.93, 2: 1.57, 3: 0.86 } };
+ 
+@@ -110,12 +141,17 @@ function reinforce(g, p) {
+     E.place(g, t, n);
+     return { type: 'place', to: t, n };
+   };
++  // Easy players split armies between their first city, or a land for one, and the border.
++  const home = E.citiesOf(g, p)[0] ?? E.landsOf(g, p).find((t) => siteFor(g, t));
++  if (easy(g, p) && home !== undefined && !g.placed.length) return place(home, Math.ceil(g.pool / 2));
+   if (easy(g, p)) return place(borders[g.pool % borders.length], Math.min(g.pool, 2));
+   // Two helpings, each where it does most good, for a push or for defence.
+   const n = g.placed.length ? g.pool : Math.ceil(g.pool / 2);
+   let best = null;
+-  for (const t of borders) {
+-    const score = what(g, [t], () => { g.armies[t] += n; }, () => worth(g, p, fear) + (bestAttack(g, p, t)?.gain ?? 0));
++  for (const t of E.landsOf(g, p)) {
++    const quiet = !borders.includes(t);
++    if (quiet && !siteFor(g, t)) continue;
++    const score = what(g, [t], () => { g.armies[t] += n; }, () => worth(g, p, fear) + Math.max(quiet ? 0 : bestAttack(g, p, t)?.gain ?? 0, cityGain(g, p, t)));
+     if (!best || score > best.score) best = { t, score };
+   }
+   return place(best.t, n);
+@@ -125,16 +161,20 @@ function reinforce(g, p) {
+ function bestMove(g, p) {
+   if (!g.orders) return null;
+   const { fear } = temper(g, p);
+-  const quiet = E.landsOf(g, p).filter((t) => g.armies[t] > 1 && !E.enemiesNear(g, t).length).sort((a, b) => g.armies[b] - g.armies[a]);
+-  const from = quiet[0];
+-  if (from === undefined) return null;
+-  const n = g.armies[from] - 1;
++  const spare = E.landsOf(g, p).filter((t) => g.armies[t] > 1).sort((a, b) => g.armies[b] - g.armies[a]);
++  const quiet = spare.find((t) => !E.enemiesNear(g, t).length);
+   const now = worth(g, p, Math.max(0.5, fear));
+   let best = null;
+-  for (const to of E.connected(g, from)) {
+-    if (!E.enemiesNear(g, to).length) continue;
+-    const gain = what(g, [from, to], () => { g.armies[from] -= n; g.armies[to] += n; }, () => worth(g, p, Math.max(0.5, fear))) - now + n * 0.6 - 1;
+-    if (!best || gain > best.gain) best = { from, to, n, gain };
++  // The biggest quiet army, or most of the biggest army of all if it stands idle.
++  for (const from of new Set([quiet, g.armies[spare[0]] > 5 ? spare[0] : undefined])) {
++    if (from === undefined) continue;
++    const n = from === quiet ? g.armies[from] - 1 : Math.floor(g.armies[from] * 0.7);
++    const idle = from === quiet ? n * 0.6 : 0.1 * n;
++    for (const to of E.connected(g, from)) {
++      if (!E.enemiesNear(g, to).length && !siteFor(g, to)) continue;
++      const gain = what(g, [from, to], () => { g.armies[from] -= n; g.armies[to] += n; }, () => worth(g, p, Math.max(0.5, fear)) + (g.orders > 1 ? Math.max(cityGain(g, p, to), from === quiet ? 0 : bestAttack(g, p, to)?.gain ?? 0) : 0)) - now + idle - 1;
++      if (gain > (best?.gain ?? 0)) best = { from, to, n, gain };
++    }
+   }
+   return best?.gain > 0 ? best : null;
+ }
+@@ -143,6 +183,16 @@ function order(g, p) {
+   const lazy = easy(g, p) && g.orders < E.ORDERS;
+   const strike = lazy ? null : bestAttack(g, p);
+   const move = lazy ? null : bestMove(g, p);
++  const site = lazy ? null : bestSite(g, p);
++  const any = easy(g, p) && !lazy ? E.landsOf(g, p).find((t) => E.canBuild(g, t)) : undefined;
++  if (any !== undefined) {
++    E.build(g, any);
++    return { type: 'build', to: any };
++  }
++  if (site && site.gain >= Math.max(strike?.gain ?? 0, move?.gain ?? 0)) {
++    E.build(g, site.at);
++    return { type: 'build', to: site.at };
++  }
+   if (strike && strike.gain >= (move?.gain ?? 0)) {
+     const { from, to } = strike;
+     return { type: 'attack', from, to, foe: g.owner[to], ...E.blitz(g, from, to) };
+@@ -169,6 +219,7 @@ function occupy(g, p) {
+ 
+ export function strategyStep(g) {
+   const p = g.turn;
++  look = left(g);
+   if (g.phase === 'reinforce') return reinforce(g, p);
+   if (g.phase === 'attack') return order(g, p);
+   if (g.phase === 'occupy') return occupy(g, p);
+diff --git a/src/engine.js b/src/engine.js
+index ae2d2ea..09b08e2 100644
+--- a/src/engine.js
++++ b/src/engine.js
+@@ -8,8 +8,10 @@ export const CARDS_PER_SET = 3;
+ export const SET_ARMIES = 5; // what each set brings
+ /** Conquest: what 3, 4 or 5 cards bring when cashed in together. Waiting pays more. */
+ export const CASH = { 3: 6, 4: 10, 5: 15 };
+-/** Strategy: attacks and moves in one turn; each one left over brings an army next turn. */
++/** Strategy: attacks, moves and building in one turn. */
+ export const ORDERS = 3;
++/** Strategy: armies the next size of a city costs, all from the land it stands on: 2, 3, 4 and so on. */
++export const cost = (g, t) => g.cities[t] + 2;
+ export const TEMPERS = ['bold', 'steady', 'careful'];
+ 
+ function rand(g) {
+@@ -38,11 +40,12 @@ const need = (ok, why) => {
+  * mode 'crowns': `crowns` is the points needed to win.
+  * mode 'conquest': `lands` is how many you must still hold as your turn begins to win,
+  * falling by one a round after round `steady`.
+- * mode 'strategy': `points` wins, scored for leading continents as your turn begins; dice come
+- * from position and each turn has ORDERS orders.
++ * mode 'strategy': `points` wins. Each city pays its size as your turn begins. Building
++ * is an order that costs armies; whoever takes a city keeps its size. One city to a continent. Dice come from position and
++ * each turn has ORDERS orders: attack, move or build.
+  * Lands are dealt at random and starting armies are spread for you.
+  */
+-export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, steady = 10, points = 160, seed = (Math.random() * 2 ** 32) | 0 }) {
++export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, steady = 10, points = 70, seed = (Math.random() * 2 ** 32) | 0 }) {
+   need(START_ARMIES[players.length], 'Risk needs 2 to 6 players');
+   const g = {
+     v: 2,
+@@ -97,13 +100,13 @@ function homelands(g) {
+       homes.push(far);
+     }
+     shuffle(g, homes).forEach(take);
+-    for (let p = 0; free.size; p = (p + 1) % count) {
++    for (let p = isStrategy(g) ? pick(g, count) : 0; free.size; p = (p + 1) % count) {
+       // Next door if possible, and snug: the free land with the most neighbours already ours.
+       const near = (t) => NEIGHBOURS[t].filter((n) => owner[n] === p).length;
+       take(shuffle(g, [...free]).reduce((a, b) => (near(b) - STEPS[homes[p]][b] / 4 > near(a) - STEPS[homes[p]][a] / 4 ? b : a)), p);
+     }
+     g.owner = owner;
+-    const bonus = g.players.map((_, p) => isStrategy(g) ? points(g, p) : CONTINENTS.reduce((n, c) => n + (holdsContinent(g, p, c.id) ? c.bonus : 0), 0));
++    const bonus = g.players.map((_, p) => isStrategy(g) ? CONTINENTS.filter((c) => CONTINENT_LANDS[c.id].some((t) => owner[t] === p)).length : CONTINENTS.reduce((n, c) => n + (holdsContinent(g, p, c.id) ? c.bonus : 0), 0));
+     const loose = g.players.reduce((n, _, p) => n + landsOf(g, p).length - supplied(g, p).length, 0);
+     const score = (Math.max(...bonus) - Math.min(...bonus)) * 100 + Math.max(...bonus) * 20 + loose;
+     if (!best || score < best.score) best = { owner, score };
+@@ -116,7 +119,7 @@ export const isGround = (g) => g.mode === 'conquest' || isStrategy(g);
+ export const isStrategy = (g) => g.mode === 'strategy';
+ 
+ function startConquest(g, lands, steady, points) {
+-  if (isStrategy(g)) Object.assign(g, { orders: ORDERS, scoreGoal: points });
++  if (isStrategy(g)) Object.assign(g, { orders: ORDERS, scoreGoal: points, cities: Array(N).fill(0) });
+   g.lands = lands; // to win, at first
+   g.steady = steady; // the last round before that number starts to fall
+   g.fresh = []; // lands taken since their owner's last turn began: they defend with one die
+@@ -136,7 +139,7 @@ function startConquest(g, lands, steady, points) {
+   return g;
+ }
+ const LATE = { 2: 16, 3: 2, 4: 1, 5: 1, 6: 1 }; // tuned with npm run simulate
+-const LATE_STRATEGY = { 2: 8, 3: 3, 4: 1, 5: 1, 6: 1 };
++const LATE_STRATEGY = { 2: 5, 3: 3, 4: 1, 5: 1, 6: 1 };
+ 
+ const GUARD = 3; // armies that stay behind on a crown land when the rest move on
+ const GARRISON = 7; // armies a crown land starts with, taken from its owner's other lands
+@@ -189,18 +192,21 @@ export function nextGoal(g, p) {
+ /** Conquest: wins as their next turn begins, unless enough lands are taken back first. */
+ export const isClaiming = (g, p) => g.players[p].alive && (isStrategy(g) ? g.players[p].score + points(g, p) >= g.scoreGoal : isGround(g) && landsOf(g, p).length >= nextGoal(g, p));
+ 
+-/** Strategy: who has the most lands in a continent, or -1 if that is shared; and whether they have it all. */
+-export function leader(g, id) {
+-  const count = g.players.map(() => 0);
+-  for (const t of CONTINENT_LANDS[id]) count[g.owner[t]]++;
+-  const most = Math.max(...count);
+-  return { p: count.indexOf(most) === count.lastIndexOf(most) ? count.indexOf(most) : -1, all: most === CONTINENT_LANDS[id].length };
+-}
+-/** Strategy: what player p would score now: the bonus of each continent they lead, twice that if they hold it all. */
+-export const points = (g, p) => CONTINENTS.reduce((n, c) => {
+-  const top = leader(g, c.id);
+-  return top.p === p ? n + c.bonus * (top.all ? 2 : 1) : n;
+-}, 0);
++/** Strategy: the land a continent's city stands on, or -1. */
++export const cityIn = (g, id) => CONTINENT_LANDS[id].find((t) => g.cities[t]) ?? -1;
++export const citiesOf = (g, p) => landsOf(g, p).filter((t) => g.cities[t]);
++/** Strategy: what player p's cities pay as their next turn begins. */
++export const points = (g, p) => citiesOf(g, p).reduce((n, t) => n + g.cities[t], 0);
++export const canBuild = (g, t) => isStrategy(g) && g.owner[t] === g.turn && g.orders > 0 && g.armies[t] > cost(g, t) && (g.cities[t] > 0 || cityIn(g, LANDS[t].continent) < 0);
++
++/** Strategy: one order and some armies start a city, or make one a size bigger. */
++export function build(g, t) {
++  need(g.phase === 'attack' && canBuild(g, t), 'Cannot build there');
++  g.armies[t] -= cost(g, t);
++  g.cities[t]++;
++  g.orders--;
++  g.trail = g.move = null;
++}
+ export const isFresh = (g, t) => g.mode === 'conquest' && g.fresh.includes(t);
+ 
+ // --- Questions ------------------------------------------------------------------
+@@ -226,8 +232,8 @@ export function supplied(g, p) {
+ 
+ export function income(g, p) {
+   const lands = (isGround(g) ? supplied(g, p) : landsOf(g, p)).length;
+-  // Strategy: continents pay in points, so armies stay scarce and losing them hurts.
+-  const base = Math.max(isStrategy(g) ? 1 : 3, Math.floor(lands / 3));
++  // Strategy: continents bring no armies, so armies stay scarce and losing them hurts.
++  const base = Math.max(3, Math.floor(lands / 3));
+   const continents = isStrategy(g) ? [] : CONTINENTS.filter((c) => holdsContinent(g, p, c.id));
+   return { base, continents, total: base + continents.reduce((n, c) => n + c.bonus, 0) };
+ }
+@@ -289,17 +295,12 @@ export function startAttack(g) {
+ const dice = (g, n) => Array.from({ length: n }, () => 1 + pick(g, 6)).sort((a, b) => b - a);
+ 
+ /**
+- * The most dice each side rolls for a land: [attacker, defender]. Strategy: the attacker rolls one
+- * for each of their lands touching it, up to 3; the defender 2, or 1 if none of theirs touch it.
++ * The most dice each side rolls for a land: [attacker, defender]. Strategy: army size counts as in
++ * the other games; a land with none of its owner's lands next to it defends with one die.
+  */
+-export function diceFor(g, to, p = g.turn) {
++export function diceFor(g, to) {
+   if (!isStrategy(g)) return [3, isFresh(g, to) ? 1 : 2];
+-  let [mine, backed] = [0, 1];
+-  for (const n of NEIGHBOURS[to]) {
+-    if (g.owner[n] === p) mine++;
+-    else if (g.owner[n] === g.owner[to]) backed = 2;
+-  }
+-  return [Math.max(1, Math.min(3, mine)), backed];
++  return [3, NEIGHBOURS[to].some((n) => g.owner[n] === g.owner[to]) ? 2 : 1];
+ }
+ 
+ /** One battle by the classic dice, up to these many each, ties to the defender, until it is settled. */
+@@ -447,10 +448,8 @@ function nextPlayer(g) {
+ 
+ /** Conquest: nobody marches by themselves. Whoever still holds enough lands as their turn begins wins. */
+ function passOn(g) {
+-  if (isStrategy(g)) {
+-    g.players[g.turn].saved = g.orders;
+-    g.orders = ORDERS;
+-  } else if (g.captured) g.players[g.turn].cards++;
++  if (isStrategy(g)) g.orders = ORDERS;
++  else if (g.captured) g.players[g.turn].cards++;
+   g.trail = g.move = null;
+   nextPlayer(g);
+   g.placed = [];
+@@ -464,8 +463,7 @@ function passOn(g) {
+   g.fresh = g.fresh.filter((t) => g.owner[t] !== g.turn);
+   g.phase = 'reinforce';
+   g.pool = income(g, g.turn).total;
+-  if (isStrategy(g)) g.pool += g.players[g.turn].saved ?? 0;
+-  else if (g.players[g.turn].cards >= 5) cashIn(g); // a full hand is cashed for you
++  if (!isStrategy(g) && g.players[g.turn].cards >= 5) cashIn(g); // a full hand is cashed for you
+   return [];
+ }
+ 
+diff --git a/src/main.js b/src/main.js
+index 73c0d17..2963818 100644
+--- a/src/main.js
++++ b/src/main.js
+@@ -10,7 +10,7 @@ const ME = 0;
+ const NAMES = ['You', 'Blue', 'Gold', 'Green', 'Violet', 'Stone'];
+ const SAVE = 'risk.save';
+ const PREFS = 'risk.prefs';
+-const SCORES = [[120, '120'], [160, '160'], [200, '200, long']]; // Strategy: points to win
++const SCORES = [[50, '50'], [70, '70'], [100, '100, long']]; // Strategy: points to win
+ const LANDS_GOALS = { 24: 6, 28: 10, 34: 14 }; // Conquest: lands to hold, and the last round before that falls
+ const GOALS = [[12, '12, quick'], [20, '20'], [30, '30, long']]; // crown points to win
+ 
+@@ -60,9 +60,10 @@ function choices() {
+   // Next-door enemies, and any crown you would probably reach.
+   const near = new Set((from === null ? mine.filter(ready) : [from]).flatMap((t) => E.enemiesNear(g, t)));
+   const crowns = g.crowns.filter((t) => g.owner[t] !== ME && plan(t)?.odds >= 0.5);
+-  const can = new Set([...near, ...crowns]);
++  const can = new Set([...(strategy() ? [...near].filter((t) => plan(t)?.odds >= HOPELESS) : near), ...crowns]);
+   const risky = new Set([...near].filter((t) => plan(t).odds < 0.5));
+-  const odds = ground() && from !== null ? new Map([...near].map((t) => [t, Math.max(1, Math.min(99, Math.round(plan(t).odds * 100)))])) : null;
++  // Strategy always shows the odds: your best attack on each land, or that of the land you chose.
++  const odds = strategy() || ground() && from !== null ? new Map([...near].map((t) => [t, Math.max(1, Math.min(99, Math.round(plan(t).odds * 100)))])) : null;
+   return { can, risky, odds, tap: new Set(LANDS.keys()), strict: true, from, picked: placing() ? ui.spread : [], to: ui.sure };
+ }
+ 
+@@ -77,10 +78,10 @@ function press(t) {
+   else if (g.owner[t] !== ME) pressEnemy(t);
+   else if (placing()) share(t);
+   else if (t === ui.from) ui.from = null;
+-  else if (ready(t)) ui.from = t;
++  else if (ready(t) || E.canBuild(g, t)) ui.from = t;
+   else {
+     ui.from = null;
+-    ui.note = g.armies[t] < 2 ? `${name(t)} needs 2+ armies to attack.` : `${name(t)} has no enemy next to it.`;
++    ui.note = g.cities?.[t] ? cityNote(t) : g.armies[t] < 2 ? `${name(t)} needs 2+ armies to attack.` : `${name(t)} has no enemy next to it.`;
+   }
+   update();
+   showReach();
+@@ -98,6 +99,14 @@ function spread(list) {
+   ui.spread = lands;
+ }
+ 
++/** Strategy: the land a tap on Build would build on, or null. */
++function site() {
++  if (!strategy()) return null;
++  const t = placing() ? (ui.spread.length === 1 ? ui.spread[0] : null) : ui.from ?? g.move?.to ?? null;
++  return t !== null && E.canBuild(g, t) ? t : null;
++}
++const cityNote = (t) => `${name(t)} needs ${E.cost(g, t) + 1} armies to grow: ${E.cost(g, t)} to spend, 1 to stay.`;
++
+ /** Close up, keep the chosen land and everywhere it can go in sight. */
+ function showReach() {
+   if (ui.from !== null) map.reveal([ui.from, ...E.enemiesNear(g, ui.from)]);
+@@ -158,6 +167,7 @@ async function rush({ path, odds }) {
+ const STEP = 260; // ms between battles on the way to a far-off land
+ 
+ function fight(from, to, goingOn) {
++  const sides = `${g.armies[from]} against ${g.armies[to]}`;
+   const r = E.blitz(g, from, to);
+   map.loss(from, r.lostA);
+   map.loss(to, r.lostD);
+@@ -169,7 +179,7 @@ function fight(from, to, goingOn) {
+     ui.hit = null;
+     update();
+   }, 900);
+-  const cost = `Lost ${r.lostA}, killed ${r.lostD}.`;
++  const cost = strategy() ? `${sides}: lost ${r.lostA}, killed ${r.lostD}.` : `Lost ${r.lostA}, killed ${r.lostD}.`;
+   if (!r.captured) {
+     ui.note = `${name(to)} held. ${cost}`;
+     return false;
+@@ -203,14 +213,35 @@ function pressMove(t) {
+   else ui.note = `${name(t)} has no army to spare.`;
+ }
+ 
++const HOPELESS = 0.05; // Strategy: attacks below this are not offered
+ function pressEnemy(t) {
+   if (ground() && g.pool) {
+     ui.note = 'Place your armies first.';
+     return;
+   }
+-  const way = plan(t) ?? plan(t, null);
++  const next = plan(t);
++  const way = next ?? plan(t, null);
++  if (way && strategy()) {
++    const [a] = way.path;
++    if (way.odds < HOPELESS) {
++      ui.from = a;
++      ui.note = `No attack: ${name(a)} has ${Math.round(way.odds * 100) || 'under 1'}% to take ${name(t)}.`;
++      return;
++    }
++    // Ask when it is a gamble, or when another land than the one you chose would go.
++    if (ui.sure !== t && (way.odds < 0.5 || !next)) {
++      Object.assign(ui, { from: a, sure: t, note: `${name(a)} has ${percent(way.odds)} to take ${name(t)}. Tap it again to attack.` });
++      tapAt = performance.now() + 600; // a double tap is not a yes
++      return;
++    }
++    ui.sure = t;
++  }
++  const { from } = ui;
+   ui.from = null;
+-  if (way) rush(way);
++  if (way) {
++    rush(way);
++    if (ui.sure === t) ui.from = from; // only warned: the land you chose is still the one to go
++  }
+   else ui.note = ground() ? `${name(t)} is not next to an army of yours.` : `You can't reach ${name(t)} now.`;
+ }
+ 
+@@ -225,7 +256,10 @@ const actions = {
+       E.startAttack(g);
+     }
+     const moved = E.endTurn(g);
+-    if (g.phase === 'over') return finish();
++    if (g.phase === 'over') {
++      ui.note = '';
++      return finish();
++    }
+     ui = freshUi();
+     playOthers(moved);
+   },
+@@ -234,6 +268,12 @@ const actions = {
+     E.cashIn(g);
+     if (lands.length) spread(lands);
+   },
++  build() {
++    const t = site();
++    if (placing()) E.startAttack(g);
++    E.build(g, t);
++    Object.assign(ui, { spread: [], sure: null, from: E.canBuild(g, t) ? t : null, note: g.cities[t] > 1 ? `${name(t)} grows to ${g.cities[t]}.` : `A city in ${name(t)}.` });
++  },
+   move() {
+     if (placing()) E.startAttack(g);
+     Object.assign(ui, { spread: [], from: null, sure: null, note: '', moving: { from: null } });
+@@ -272,8 +312,8 @@ function step(by) {
+ // --- Computer turns -------------------------------------------------------------------
+ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+ const PAUSE = {
+-  slow: { step: 60, place: 300, attack: 620, occupy: 180, march: 450 },
+-  quick: { step: 0, place: 100, attack: 150, march: 130 },
++  slow: { step: 60, place: 300, attack: 620, build: 450, occupy: 180, march: 450 },
++  quick: { step: 0, place: 100, attack: 150, build: 200, march: 130 },
+   instant: { step: 0 },
+ };
+ const LONG_ROUND = 20; // battles after which quick turns speed up again
+@@ -299,7 +339,12 @@ function warning() {
+ function claims() {
+   const say = g.players.flatMap((p, i) => {
+     if (i === ME || !E.isClaiming(g, i)) return [];
+-    if (strategy()) return `${p.name} wins next turn! Break their lead in ${CONTINENTS.filter((c) => E.leader(g, c.id).p === i).map((c) => c.name).join(' or ')}.`;
++    if (strategy()) {
++      const cities = E.citiesOf(g, i);
++      const spare = p.score + E.points(g, i) - g.scoreGoal; // points they can lose and still win
++      const key = cities.filter((t) => g.cities[t] > spare);
++      return `${p.name} wins next turn! Take ${key.length ? key.map(name).join(' or ') : cities.map(name).join(' and ')}.`;
++    }
+     return `${p.name} wins next turn! Take ${plural(E.landsOf(g, i).length - E.nextGoal(g, i) + 1, 'land', 'lands')} back.`;
+   });
+   return say.join(' ');
+@@ -330,6 +375,7 @@ async function playOthers(moved = []) {
+       battles++;
+       if (pace !== 'instant') { map.loss(s.from, s.lostA); map.loss(s.to, s.lostD); }
+     } else if (s.type === 'place') ui.note = `Placed ${s.n} in ${name(s.to)}`;
++    else if (s.type === 'build') ui.note = g.cities[s.to] > 1 ? `Grew the city in ${name(s.to)}` : `Built a city in ${name(s.to)}`;
+     else if (s.type === 'march') ui.note = `Moved ${s.n} to ${name(s.to)}`;
+     ui.show = { who, from: s.from ?? null, to: s.to ?? null };
+     if (s.eliminated === ME) {
+@@ -405,11 +451,10 @@ function conquestRail() {
+     const joined = E.supplied(g, ME).length;
+     const adrift = E.landsOf(g, ME).length - joined;
+     const why = [`${pay.base} for ${plural(joined, 'joined land', 'joined lands')}`, ...pay.continents.map((c) => `${c.bonus} for ${c.name}`), ...(g.traded ? [`${g.traded} for cards`] : [])].join(', ');
+-    const saved = strategy() && g.players[ME].saved ? `, ${g.players[ME].saved} for saved orders` : '';
+     return `<div class="say"><div class="big"><b>${g.pool || total()}</b><span>${total() === 1 ? 'army' : 'armies'}<br>${g.pool ? 'to place' : 'placed'}</span></div>
+-      ${note() || `<p>${g.pool ? 'Tap your lands to share them out.' : 'Tap more lands to split them, or an enemy to attack.'}</p>`}
+-      <p class="dim">${why}${saved}.${adrift ? ` ${plural(adrift, 'land is', 'lands are')} cut off.` : ''}</p></div>
+-      ${value ? btn('cash', `Cash ${cards} cards: +${value}`, 'quiet') + `<p class="dim">${cards === 3 ? `4 bring ${E.CASH[4]}, 5 bring ${E.CASH[5]}.` : `5 bring ${E.CASH[5]}.`}</p>` : ''}${g.pool ? '' : move}${end(g.pool > 0)}`;
++      ${note() || `<p>${placeTip()}</p>`}
++      <p class="dim">${why}.${adrift ? ` ${plural(adrift, 'land is', 'lands are')} cut off.` : ''}</p></div>
++      ${value ? btn('cash', `Cash ${cards} cards: +${value}`, 'quiet') + `<p class="dim">${cards === 3 ? `4 bring ${E.CASH[4]}, 5 bring ${E.CASH[5]}.` : `5 bring ${E.CASH[5]}.`}</p>` : ''}${g.pool ? '' : buildBtn() + move}${end(g.pool > 0)}`;
+   }
+   const claim = E.isClaiming(g, ME) ? `<p><strong>Still hold ${E.nextGoal(g, ME)} lands when your next turn starts and you win.</strong></p>` : '';
+   const left = g.trail && g.armies[g.trail.from] + g.armies[g.trail.to] > 2 && ui.from === null
+@@ -417,23 +462,35 @@ function conquestRail() {
+   return `<div class="say">${note()}${ui.from !== null ? `<p><strong>${name(ui.from)}</strong> attacks. Tap an enemy.</p>` : ''}${claim}${left}
+     ${left || claim ? '' : `<p class="dim">${g.captured ? 'You earn a card this turn.' : 'Take a land to earn a card.'}</p>`}</div>${move}${end()}`;
+ }
+-/** Strategy after placing: three orders, each an attack or a move. */
++function placeTip() {
++  const only = strategy() && ui.spread.length === 1 ? ui.spread[0] : null;
++  if (g.pool) return strategy() && !E.citiesOf(g, ME).length ? 'Tap a land to put them there: for a city, or for an attack.' : 'Tap your lands to share them out.';
++  if (only !== null && g.cities[only] && !E.canBuild(g, only)) return cityNote(only);
++  return 'Tap more lands to split them, or an enemy to attack.';
++}
++function buildBtn() {
++  const t = site();
++  return t === null ? '' : btn('build', `${g.cities[t] ? 'Grow city' : 'Build city'} <span class="gain">−${E.cost(g, t)} armies</span>`, 'quiet');
++}
++/** Strategy after placing: three orders, each an attack, a move or building. */
+ function ordersRail() {
+   const left = g.orders;
+-  const end = btn('end', `End turn${left ? ` <span class="gain">+${plural(left, 'army', 'armies')}</span>` : ''}`, 'go');
++  const end = btn('end', 'End turn', 'go');
+   if (ui.moving)
+     return `<div class="say">${note()}<p>${ui.moving.from === null ? 'Tap the land to move from.' : `Move from <strong>${name(ui.moving.from)}</strong>. Tap where to.`}</p></div>${btn('stop', 'Cancel', 'quiet')}`;
+   const { from, to, n } = g.move ?? {};
+   const [a, b] = g.trail ? [g.trail.from, g.trail.to].map((t) => g.armies[t]) : [0, 0];
+-  const adjust = ui.from !== null ? '' : g.move
++  const full = g.move && ui.note && site() !== null; // no room for the move's controls as well
++  const adjust = ui.from !== null || ui.sure !== null || full ? '' : g.move
+     ? `<p class="dim">${name(from)} to ${name(to)}:</p>${stepper(n, 1, n + g.armies[from] - 1)}`
+     : a + b > 2 ? `<p class="dim">Stay behind in ${name(g.trail.from)}:</p>${stepper(a, 1, a + b - 1)}` : '';
+-  const tip = E.isClaiming(g, ME) ? '<p><strong>Keep these leads until your next turn and you win.</strong></p>'
+-    : ui.from !== null ? `<p><strong>${name(ui.from)}</strong> attacks. You roll a die for each of your lands touching the target, up to 3.</p>`
+-      : left && !adjust ? '<p>Attack or move. Orders you save bring an army each next turn.</p>' : '';
++  const tip = E.isClaiming(g, ME) ? '<p><strong>Keep your cities until your next turn and you win.</strong></p>'
++    : ui.sure !== null ? ''
++    : ui.from !== null ? ready(ui.from) ? `<p><strong>${name(ui.from)}</strong> attacks. The % is its chance.</p>` : ''
++      : left && !adjust ? '<p>Attack, move, or tap a land of yours to build.</p>' : '';
+   const move = left && E.landsOf(g, ME).some((t) => g.armies[t] > 1) ? btn('move', 'Move armies', 'quiet') : '';
+   return `<div class="say"><div class="big"><b>${left}</b><span>${left === 1 ? 'order' : 'orders'}<br>left</span></div>${note()}${adjust}${tip}</div>
+-    ${g.move && ui.from === null ? btn('stop', 'Undo move', 'quiet') : ''}${move}${end}`;
++    ${g.move && ui.from === null && !full ? btn('stop', 'Undo move', 'quiet') : ''}${buildBtn()}${move}${end}`;
+ }
+ const total = () => g.pool + g.placed.reduce((n, [, k]) => n + k, 0);
+ 
+@@ -492,8 +549,8 @@ function radios(field, label, options, chosen) {
+ 
+ const rule = (goal) => `Hold crowns ${CROWNLET}. Each one scores a point when you end your turn. First to ${goal} wins.`;
+ const CONQUEST_RULE = 'Slow-burn strategy. Take enough lands, then still hold them when your next turn starts.';
+-const STRATEGY_RULE = 'Plan ahead. Three orders a turn, and your dice come from your position. Lead continents to score.';
+-const DEFAULTS = { mode: 'crowns', rivals: 3, level: 'normal', points: 20, hold: 28, score: 160 };
++const STRATEGY_RULE = 'Build cities, then keep them. Each pays its size every turn. One city to a continent, so the rest you must take.';
++const DEFAULTS = { mode: 'crowns', rivals: 3, level: 'normal', points: 20, hold: 28, score: 70 };
+ function showSetup(canClose) {
+   const p = { ...DEFAULTS, ...store.get(PREFS) };
+   openSheet(
+@@ -552,11 +609,11 @@ function showMenu() {
+ const tempers = () => g.players.filter((p, i) => i !== ME && p.alive).map((p) => `${p.name} is ${p.temper}`).join(', ');
+ function strategyHelp() {
+   return `<ul>
+-    <li><strong>Score:</strong> as your turn starts, each continent where you have the most lands pays its number. Hold all of it: double. First to ${g.scoreGoal} wins.</li>
+-    <li><strong>Orders:</strong> ${E.ORDERS} a turn, each an attack or a move. Saved ones bring an army each.</li>
+-    <li><strong>Your dice:</strong> one per land of yours touching the target, up to 3. So surround it.</li>
+-    <li><strong>Their dice:</strong> 2, or 1 if no land of theirs touches it (white die).</li>
+-    <li><strong>Armies:</strong> 1 per 3 joined lands. Faded lands are cut off.</li>
++    <li><strong>Cities</strong> pay their size as your turn starts. First to ${g.scoreGoal} wins.</li>
++    <li><strong>Build:</strong> a city costs 2 armies from its land, then 3, 4, 5 and so on for each size more. One city to a continent. Take one and you keep its size.</li>
++    <li><strong>Orders:</strong> ${E.ORDERS} a turn, each an attack, a move or a build.</li>
++    <li><strong>Dice:</strong> you roll 3, they roll 2, or 1 if no land of theirs touches it (white die).</li>
++    <li><strong>Armies:</strong> 1 per 3 joined lands, at least 3. Faded lands are cut off.</li>
+     <li>${tempers()}.</li>
+   </ul>`;
+ }
+@@ -622,7 +679,7 @@ function resume() {
+ }
+ 
+ const saved = store.get(SAVE);
+-if (saved?.v === 2) {
++if (saved?.v === 2 && (saved.mode !== 'strategy' || saved.cities)) {
+   g = saved;
+   resume();
+ } else {
+diff --git a/src/map-view.js b/src/map-view.js
+index bcec817..8bd9c30 100644
+--- a/src/map-view.js
++++ b/src/map-view.js
+@@ -1,7 +1,7 @@
+ // Draws the board and turns taps into land choices.
+ import { LANDS, CONTINENTS, CONTINENT_LANDS } from './world.js';
+ import { VIEW, SHAPES, SEAMS, LANES } from './map-data.js';
+-import { diceFor, holdsContinent, isGround, isStrategy, leader, supplied } from './engine.js';
++import { cityIn, diceFor, holdsContinent, isGround, isStrategy, supplied } from './engine.js';
+ 
+ const NS = 'http://www.w3.org/2000/svg';
+ // One badge shape per player, so ownership never depends on colour alone.
+@@ -67,12 +67,16 @@ export function createMap(svg, { onPress, onZoom }) {
+     const spot = node('g', { transform: `translate(${s.x} ${s.y})` }, badgeLayer);
+     const g = node('g', { class: 'badge' }, node('g', { class: 'token' }, spot));
+     const crown = node('path', { class: 'crown', d: CROWN, transform: 'translate(0 -15)' }, g);
++    // Strategy: a city, and its size.
++    const city = node('g', { class: 'city', transform: 'translate(0 -17)' }, g);
++    node('path', { d: 'M-8 7V-6H-4.5V-3.5H-1.8V-6H1.8V-3.5H4.5V-6H8V7Z' }, city);
++    const size = node('text', { y: 5.6 }, city);
+     // One die: this land defends with one.
+     const die = node('g', { class: 'die', transform: 'translate(10 -10)' });
+     node('rect', { x: -5, y: -5, width: 10, height: 10, rx: 2 }, die);
+     node('circle', { r: 1.8 }, die);
+     const odds = node('text', { class: 'odds', y: 22 });
+-    const badge = { g, crown, odds, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
++    const badge = { g, crown, odds, size, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
+     g.append(die, odds);
+     return badge;
+   });
+@@ -93,7 +97,7 @@ export function createMap(svg, { onPress, onZoom }) {
+       const el = lands[t];
+       el.setAttribute('class', 'land' + state + (cut ? ' cut' : ''));
+       el.style.setProperty('--c', `var(--p${owner})`);
+-      el.setAttribute('aria-label', `${LANDS[t].name}, ${g.players[owner].name}, ${g.armies[t]} ${g.armies[t] === 1 ? 'army' : 'armies'}${weak ? ', defends with one die' : ''}${cut ? ', cut off' : ''}`);
++      el.setAttribute('aria-label', `${LANDS[t].name}, ${g.players[owner].name}, ${g.armies[t]} ${g.armies[t] === 1 ? 'army' : 'armies'}${weak ? ', defends with one die' : ''}${cut ? ', cut off' : ''}${g.cities?.[t] ? `, city of size ${g.cities[t]}` : ''}`);
+       el.setAttribute('tabindex', can.has(t) ? 0 : -1);
+       el.setAttribute('aria-disabled', !can.has(t));
+       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
+@@ -101,6 +105,8 @@ export function createMap(svg, { onPress, onZoom }) {
+       b.piece.setAttribute('d', PIECES[owner]);
+       b.g.classList.toggle('royal', g.crowns.includes(t));
+       b.g.classList.toggle('weak', weak);
++      b.g.classList.toggle('town', !!g.cities?.[t]);
++      b.size.textContent = g.cities?.[t] || '';
+       b.odds.textContent = odds?.has(t) ? `${odds.get(t)}%` : '';
+       b.g.classList.toggle('can', can.has(t));
+       b.g.classList.toggle('risky', risky.has(t));
+@@ -118,9 +124,9 @@ export function createMap(svg, { onPress, onZoom }) {
+       }
+     }
+     for (const c of CONTINENTS) {
+-      const top = isStrategy(g) && leader(g, c.id); // there, leading a continent is what counts
+-      const holder = top ? top.p : g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
+-      labels[c.id].lastChild.textContent = `+${c.bonus * (top?.all ? 2 : 1)}`;
++      const city = isStrategy(g) ? cityIn(g, c.id) : null; // there, each continent has room for one city
++      const holder = city !== null ? (city < 0 ? -1 : g.owner[city]) : g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
++      labels[c.id].lastChild.textContent = city === null ? `+${c.bonus}` : city < 0 ? 'no city yet' : `+${g.cities[city]}`;
+       labels[c.id].setAttribute('class', holder >= 0 ? 'continent held' : 'continent');
+       if (holder >= 0) labels[c.id].style.setProperty('--c', `var(--p${holder})`);
+     }
+diff --git a/styles.css b/styles.css
+index 7a24779..3b76538 100644
+--- a/styles.css
++++ b/styles.css
+@@ -94,6 +94,10 @@ body {
+ @keyframes bump { 40% { scale: 1.3; } }
+ .badge { transform-box: fill-box; transform-origin: center; }
+ 
++.badge .city { display: none; }
++.badge.town .city { display: block; }
++.city path { fill: #ffe27a; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
++.badge .city text, .badge.from .city text { fill: var(--ink); font-size: 10.5px; }
+ .badge .die { display: none; }
+ .badge.weak .die { display: block; }
+ .die rect { fill: #fff; stroke: var(--ink); stroke-width: 1.2; }
+diff --git a/test/engine.test.js b/test/engine.test.js
+index fa6b667..688da0b 100644
+--- a/test/engine.test.js
++++ b/test/engine.test.js
+@@ -301,21 +301,15 @@ test('conquest: computer games finish at every size and length', () => {
+ 
+ // --- Strategy -------------------------------------------------------------------
+ 
+-const strategy = (mine, extra = {}) => conquest(mine, { mode: 'strategy', orders: E.ORDERS, scoreGoal: 160, ...extra });
++const strategy = (mine, extra = {}) => conquest(mine, { mode: 'strategy', orders: E.ORDERS, scoreGoal: 160, cities: Array(E.N).fill(0), ...extra });
+ 
+-test('strategy: dice come from position', () => {
++test('strategy: army size always counts, and a surrounded land defends with one die', () => {
+   const g = strategy({ ukraine: 5 });
+-  assert.ok(NEIGHBOURS[id('ural')].includes(id('ukraine')));
+-  assert.deepEqual(E.diceFor(g, id('ural')), [1, 2]);
+-  const [a, b, c] = NEIGHBOURS[id('ural')].filter((t) => t !== id('ukraine'));
+-  g.owner[a] = 0;
+-  assert.deepEqual(E.diceFor(g, id('ural')), [2, 2]);
+-  g.owner[b] = g.owner[c] = 0;
+-  assert.equal(E.diceFor(g, id('ural'))[0], 3); // never more than 3
++  assert.deepEqual(E.diceFor(g, id('ural')), [3, 2]);
+   for (const n of NEIGHBOURS[id('ural')]) g.owner[n] = 0;
+-  assert.deepEqual(E.diceFor(g, id('ural')), [3, 1]); // cut off from friends
+-  assert.ok(E.winChance(6, 5, 2, 3) > E.winChance(6, 5, 2, 2));
+-  assert.ok(E.winChance(6, 5, 2, 2) > E.winChance(6, 5, 2, 1));
++  assert.deepEqual(E.diceFor(g, id('ural')), [3, 1]);
++  g.armies[id('ural')] = 4;
++  assert.ok(E.chance(g, 17, id('ural')) > 0.99);
+ });
+ 
+ test('strategy: odds shown match the dice', () => {
+@@ -326,10 +320,10 @@ test('strategy: odds shown match the dice', () => {
+     g.armies[id('mongolia')] = 2;
+     if (E.blitz(g, id('japan'), id('mongolia')).captured) won++;
+   }
+-  assert.ok(Math.abs(won / games - E.winChance(8, 2, 2, 1)) < 0.03);
++  assert.ok(Math.abs(won / games - E.winChance(8, 2, 2, 3)) < 0.03);
+ });
+ 
+-test('strategy: three orders, attacks and moves alike, and saved ones pay', () => {
++test('strategy: three orders, attacks and moves alike, and saved ones are lost', () => {
+   const g = strategy({ japan: 40, siam: 5, india: 1 }, { phase: 'attack' });
+   E.blitz(g, id('japan'), id('mongolia'));
+   if (g.phase === 'occupy') E.occupy(g, 1);
+@@ -343,21 +337,32 @@ test('strategy: three orders, attacks and moves alike, and saved ones pay', () =
+   assert.equal(g.orders, E.ORDERS);
+   Object.assign(g, { turn: 2, phase: 'attack', scoreGoal: 999 });
+   E.endTurn(g);
+-  assert.deepEqual([g.turn, g.pool], [0, E.income(g, 0).total + 2]);
++  assert.deepEqual([g.turn, g.pool], [0, E.income(g, 0).total]);
+   Object.assign(g, { phase: 'attack', orders: 0 });
+   assert.throws(() => E.blitz(g, id('siam'), id('china')), /Not attacking/);
+   assert.throws(() => E.fortify(g, id('siam'), id('india'), 1), /No orders/);
+ });
+ 
+-test('strategy: leading a continent scores, all of it scores double, a tie nothing', () => {
+-  const g = strategy({ japan: 1 });
+-  g.owner.fill(1);
+-  const au = CONTINENT_LANDS.au;
+-  g.owner[au[0]] = g.owner[au[1]] = 0;
+-  assert.equal(E.points(g, 0), 0);
+-  g.owner[au[2]] = 0;
+-  assert.equal(E.points(g, 0), 2);
+-  g.owner[au[3]] = 0;
++test('strategy: cities cost more each time, pay their size, and keep it when taken', () => {
++  const g = strategy({ japan: 12, siam: 9, india: 9 }, { phase: 'attack' });
++  const japan = id('japan');
++  E.build(g, japan); // 2
++  E.build(g, japan); // 3
++  assert.deepEqual([g.cities[japan], g.armies[japan], g.orders, E.points(g, 0)], [2, 7, 1, 2]);
++  assert.throws(() => E.build(g, id('siam')), /Cannot build/); // one city to a continent
++  g.armies[japan] = E.cost(g, japan); // one must stay
++  assert.ok(!E.canBuild(g, japan));
++  g.armies[japan] = 20;
++  Object.assign(g, { orders: 0 });
++  assert.ok(!E.canBuild(g, japan));
++  // The size goes to whoever takes it.
++  Object.assign(g, { orders: 3 });
++  g.cities[japan] = 0;
++  g.cities[id('mongolia')] = 4;
++  g.armies[id('mongolia')] = 1;
++  g.armies[japan] = 60;
++  assert.ok(E.blitz(g, japan, id('mongolia')).captured);
++  E.occupy(g, 1);
+   assert.equal(E.points(g, 0), 4);
+   assert.deepEqual(E.income(g, 0).continents, []);
+   Object.assign(g, { turn: 2, phase: 'attack' });
+@@ -369,7 +374,7 @@ test('strategy: leading a continent scores, all of it scores double, a tie nothi
+ 
+ test('strategy: computer games finish at every size and length', () => {
+   for (let n = 2; n <= 6; n++)
+-    for (const points of [120, 200])
++    for (const points of [50, 100])
+       for (const level of ['easy', 'normal']) {
+         const g = E.newGame({ mode: 'strategy', points, seed: n * points, players: Array.from({ length: n }, () => ({ level })) });
+         while (g.phase !== 'over') {
+diff --git a/tools/simulate.js b/tools/simulate.js
+index 1d12216..44653e9 100644
+--- a/tools/simulate.js
++++ b/tools/simulate.js
+@@ -11,7 +11,7 @@ const games = Number(process.argv[2] ?? 200);
+ const mode = ['conquest', 'strategy'].find((m) => m === process.argv[3]);
+ const crowns = mode ? 0 : Number(process.argv[3] ?? 20);
+ if (mode === 'conquest') playStyles({ lands: Number(process.argv[4] ?? 28), steady: Number(process.argv[5] ?? 10) });
+-else if (mode) playStyles({ points: Number(process.argv[4] ?? 160) });
++else if (mode) playStyles({ points: Number(process.argv[4] ?? 70) });
+ else playCrowns();
+ 
+ function playCrowns() {
