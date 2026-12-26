@@ -1,7 +1,7 @@
 // Draws the board and turns taps into land choices.
 import { LANDS, CONTINENTS, CONTINENT_LANDS } from './world.js';
 import { VIEW, SHAPES, SEAMS, LANES } from './map-data.js';
-import { holdsContinent } from './engine.js';
+import { diceFor, holdsContinent, isGround, isStrategy, leader, supplied } from './engine.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 // One badge shape per player, so ownership never depends on colour alone.
@@ -67,29 +67,41 @@ export function createMap(svg, { onPress, onZoom }) {
     const spot = node('g', { transform: `translate(${s.x} ${s.y})` }, badgeLayer);
     const g = node('g', { class: 'badge' }, node('g', { class: 'token' }, spot));
     const crown = node('path', { class: 'crown', d: CROWN, transform: 'translate(0 -15)' }, g);
-    return { g, crown, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
+    // One die: this land defends with one.
+    const die = node('g', { class: 'die', transform: 'translate(10 -10)' });
+    node('rect', { x: -5, y: -5, width: 10, height: 10, rx: 2 }, die);
+    node('circle', { r: 1.8 }, die);
+    const odds = node('text', { class: 'odds', y: 22 });
+    const badge = { g, crown, odds, piece: node('path', { class: 'piece' }, g), text: node('text', { y: 4.4 }, g) };
+    g.append(die, odds);
+    return badge;
   });
   const fxLayer = node('g', {}, svg);
 
   let tappable = new Set();
   let exact = false;
 
-  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, picked = [] } = {}) {
+  function render(g, { can = new Set(), tap = can, risky = new Set(), strict = false, from = null, to = null, picked = [], odds = null } = {}) {
     tappable = tap;
     exact = strict;
+    const joined = isGround(g) && g.players.map((_, p) => new Set(supplied(g, p)));
     for (let t = 0; t < LANDS.length; t++) {
       const state = `${can.has(t) ? ' can' : ''}${risky.has(t) ? ' risky' : ''}${t === from ? ' from' : ''}${t === to ? ' to' : ''}`;
       const owner = g.owner[t];
+      const weak = joined && diceFor(g, t, -1)[1] === 1;
+      const cut = joined && !joined[owner].has(t);
       const el = lands[t];
-      el.setAttribute('class', 'land' + state);
+      el.setAttribute('class', 'land' + state + (cut ? ' cut' : ''));
       el.style.setProperty('--c', `var(--p${owner})`);
-      el.setAttribute('aria-label', `${LANDS[t].name}, ${g.players[owner].name}, ${g.armies[t]} ${g.armies[t] === 1 ? 'army' : 'armies'}`);
+      el.setAttribute('aria-label', `${LANDS[t].name}, ${g.players[owner].name}, ${g.armies[t]} ${g.armies[t] === 1 ? 'army' : 'armies'}${weak ? ', defends with one die' : ''}${cut ? ', cut off' : ''}`);
       el.setAttribute('tabindex', can.has(t) ? 0 : -1);
       el.setAttribute('aria-disabled', !can.has(t));
       edges[t].setAttribute('class', 'edge' + state + (document.activeElement === el && el.matches(':focus-visible') ? ' key' : ''));
       const b = badges[t];
       b.piece.setAttribute('d', PIECES[owner]);
       b.g.classList.toggle('royal', g.crowns.includes(t));
+      b.g.classList.toggle('weak', weak);
+      b.odds.textContent = odds?.has(t) ? `${odds.get(t)}%` : '';
       b.g.classList.toggle('can', can.has(t));
       b.g.classList.toggle('risky', risky.has(t));
       b.g.classList.toggle('from', t === from || picked.includes(t));
@@ -106,7 +118,9 @@ export function createMap(svg, { onPress, onZoom }) {
       }
     }
     for (const c of CONTINENTS) {
-      const holder = g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
+      const top = isStrategy(g) && leader(g, c.id); // there, leading a continent is what counts
+      const holder = top ? top.p : g.players.findIndex((_, p) => holdsContinent(g, p, c.id));
+      labels[c.id].lastChild.textContent = `+${c.bonus * (top?.all ? 2 : 1)}`;
       labels[c.id].setAttribute('class', holder >= 0 ? 'continent held' : 'continent');
       if (holder >= 0) labels[c.id].style.setProperty('--c', `var(--p${holder})`);
     }
