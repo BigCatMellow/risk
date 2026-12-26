@@ -8,6 +8,8 @@ export const CARDS_PER_SET = 3;
 export const SET_ARMIES = 5; // what each set brings
 /** Conquest: what 3, 4 or 5 cards bring when cashed in together. Waiting pays more. */
 export const CASH = { 3: 6, 4: 10, 5: 15 };
+/** Strategy: attacks and moves in one turn; each one left over brings an army next turn. */
+export const ORDERS = 3;
 export const TEMPERS = ['bold', 'steady', 'careful'];
 
 function rand(g) {
@@ -36,9 +38,11 @@ const need = (ok, why) => {
  * mode 'crowns': `crowns` is the points needed to win.
  * mode 'conquest': `lands` is how many you must still hold as your turn begins to win,
  * falling by one a round after round `steady`.
+ * mode 'strategy': `points` wins, scored for leading continents as your turn begins; dice come
+ * from position and each turn has ORDERS orders.
  * Lands are dealt at random and starting armies are spread for you.
  */
-export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, steady = 10, seed = (Math.random() * 2 ** 32) | 0 }) {
+export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, steady = 10, points = 160, seed = (Math.random() * 2 ** 32) | 0 }) {
   need(START_ARMIES[players.length], 'Risk needs 2 to 6 players');
   const g = {
     v: 2,
@@ -59,13 +63,13 @@ export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, ste
     winner: null,
   };
   const count = players.length;
-  if (mode === 'conquest') homelands(g);
+  if (mode !== 'crowns') homelands(g);
   else shuffle(g, [...Array(N).keys()]).forEach((t, i) => (g.owner[t] = i % count));
   g.players.forEach((_, p) => {
     const mine = landsOf(g, p);
     for (let left = START_ARMIES[count] - mine.length; left > 0; left--) g.armies[mine[pick(g, mine.length)]]++;
   });
-  if (mode === 'conquest') return startConquest(g, lands, steady);
+  if (mode !== 'crowns') return startConquest(g, lands, steady, points);
   setCrowns(g);
   g.turn = pick(g, count);
   g.first = g.turn;
@@ -79,7 +83,7 @@ export function newGame({ players, mode = 'crowns', crowns = 12, lands = 28, ste
   return g;
 }
 
-/** Conquest: everyone starts in a stretch of neighbouring lands, homes far apart, nobody ahead on continents. */
+/** Conquest: everyone starts in a stretch of neighbouring lands, homes far apart, nobody far ahead on continents. */
 function homelands(g) {
   const count = g.players.length;
   let best = null;
@@ -99,7 +103,7 @@ function homelands(g) {
       take(shuffle(g, [...free]).reduce((a, b) => (near(b) - STEPS[homes[p]][b] / 4 > near(a) - STEPS[homes[p]][a] / 4 ? b : a)), p);
     }
     g.owner = owner;
-    const bonus = g.players.map((_, p) => CONTINENTS.reduce((n, c) => n + (holdsContinent(g, p, c.id) ? c.bonus : 0), 0));
+    const bonus = g.players.map((_, p) => isStrategy(g) ? points(g, p) : CONTINENTS.reduce((n, c) => n + (holdsContinent(g, p, c.id) ? c.bonus : 0), 0));
     const loose = g.players.reduce((n, _, p) => n + landsOf(g, p).length - supplied(g, p).length, 0);
     const score = (Math.max(...bonus) - Math.min(...bonus)) * 100 + Math.max(...bonus) * 20 + loose;
     if (!best || score < best.score) best = { owner, score };
@@ -107,7 +111,12 @@ function homelands(g) {
   g.owner = best.owner;
 }
 
-function startConquest(g, lands, steady) {
+/** Conquest and Strategy: win by holding ground, not crowns. */
+export const isGround = (g) => g.mode === 'conquest' || isStrategy(g);
+export const isStrategy = (g) => g.mode === 'strategy';
+
+function startConquest(g, lands, steady, points) {
+  if (isStrategy(g)) Object.assign(g, { orders: ORDERS, scoreGoal: points });
   g.lands = lands; // to win, at first
   g.steady = steady; // the last round before that number starts to fall
   g.fresh = []; // lands taken since their owner's last turn began: they defend with one die
@@ -121,12 +130,13 @@ function startConquest(g, lands, steady) {
   // Going later is a handicap, so later players start with a few more armies.
   g.players.forEach((_, p) => {
     const mine = landsOf(g, p);
-    for (let i = Math.round(((p - g.first + count) % count) * LATE[count]); i > 0; i--) g.armies[mine[pick(g, mine.length)]]++;
+    for (let i = Math.round(((p - g.first + count) % count) * (isStrategy(g) ? LATE_STRATEGY : LATE)[count]); i > 0; i--) g.armies[mine[pick(g, mine.length)]]++;
   });
   g.pool = income(g, g.turn).total;
   return g;
 }
 const LATE = { 2: 16, 3: 2, 4: 1, 5: 1, 6: 1 }; // tuned with npm run simulate
+const LATE_STRATEGY = { 2: 8, 3: 3, 4: 1, 5: 1, 6: 1 };
 
 const GUARD = 3; // armies that stay behind on a crown land when the rest move on
 const GARRISON = 7; // armies a crown land starts with, taken from its owner's other lands
@@ -167,7 +177,7 @@ function setCrowns(g) {
 }
 export const crownsOf = (g, p) => g.crowns.filter((t) => g.owner[t] === p);
 /** Wins at the end of their next turn, unless a crown is taken off them first. */
-export const isClosing = (g, p) => g.mode !== 'conquest' && g.players[p].alive && g.players[p].score + crownsOf(g, p).length >= g.crownGoal;
+export const isClosing = (g, p) => !isGround(g) && g.players[p].alive && g.players[p].score + crownsOf(g, p).length >= g.crownGoal;
 
 /** Conquest: lands needed to win. After a while it drops by one every round, so every game ends. */
 export const landGoal = (g) => g.lands - Math.max(0, g.round - g.steady);
@@ -177,7 +187,20 @@ export function nextGoal(g, p) {
   return landGoal({ ...g, round: g.round + (place(p) <= place(g.turn) ? 1 : 0) });
 }
 /** Conquest: wins as their next turn begins, unless enough lands are taken back first. */
-export const isClaiming = (g, p) => g.mode === 'conquest' && g.players[p].alive && landsOf(g, p).length >= nextGoal(g, p);
+export const isClaiming = (g, p) => g.players[p].alive && (isStrategy(g) ? g.players[p].score + points(g, p) >= g.scoreGoal : isGround(g) && landsOf(g, p).length >= nextGoal(g, p));
+
+/** Strategy: who has the most lands in a continent, or -1 if that is shared; and whether they have it all. */
+export function leader(g, id) {
+  const count = g.players.map(() => 0);
+  for (const t of CONTINENT_LANDS[id]) count[g.owner[t]]++;
+  const most = Math.max(...count);
+  return { p: count.indexOf(most) === count.lastIndexOf(most) ? count.indexOf(most) : -1, all: most === CONTINENT_LANDS[id].length };
+}
+/** Strategy: what player p would score now: the bonus of each continent they lead, twice that if they hold it all. */
+export const points = (g, p) => CONTINENTS.reduce((n, c) => {
+  const top = leader(g, c.id);
+  return top.p === p ? n + c.bonus * (top.all ? 2 : 1) : n;
+}, 0);
 export const isFresh = (g, t) => g.mode === 'conquest' && g.fresh.includes(t);
 
 // --- Questions ------------------------------------------------------------------
@@ -202,9 +225,10 @@ export function supplied(g, p) {
 }
 
 export function income(g, p) {
-  const lands = (g.mode === 'conquest' ? supplied(g, p) : landsOf(g, p)).length;
-  const base = Math.max(3, Math.floor(lands / 3));
-  const continents = CONTINENTS.filter((c) => holdsContinent(g, p, c.id));
+  const lands = (isGround(g) ? supplied(g, p) : landsOf(g, p)).length;
+  // Strategy: continents pay in points, so armies stay scarce and losing them hurts.
+  const base = Math.max(isStrategy(g) ? 1 : 3, Math.floor(lands / 3));
+  const continents = isStrategy(g) ? [] : CONTINENTS.filter((c) => holdsContinent(g, p, c.id));
   return { base, continents, total: base + continents.reduce((n, c) => n + c.bonus, 0) };
 }
 
@@ -264,10 +288,24 @@ export function startAttack(g) {
 
 const dice = (g, n) => Array.from({ length: n }, () => 1 + pick(g, 6)).sort((a, b) => b - a);
 
-/** One battle by the classic dice: up to 3 against up to `most`, ties to the defender, until it is settled. */
-function battle(g, a, d, most) {
+/**
+ * The most dice each side rolls for a land: [attacker, defender]. Strategy: the attacker rolls one
+ * for each of their lands touching it, up to 3; the defender 2, or 1 if none of theirs touch it.
+ */
+export function diceFor(g, to, p = g.turn) {
+  if (!isStrategy(g)) return [3, isFresh(g, to) ? 1 : 2];
+  let [mine, backed] = [0, 1];
+  for (const n of NEIGHBOURS[to]) {
+    if (g.owner[n] === p) mine++;
+    else if (g.owner[n] === g.owner[to]) backed = 2;
+  }
+  return [Math.max(1, Math.min(3, mine)), backed];
+}
+
+/** One battle by the classic dice, up to these many each, ties to the defender, until it is settled. */
+function battle(g, a, d, [sent, most]) {
   while (a > 1 && d > 0) {
-    const attack = dice(g, Math.min(3, a - 1));
+    const attack = dice(g, Math.min(sent, a - 1));
     const defend = dice(g, Math.min(most, d));
     for (let i = 0; i < Math.min(attack.length, defend.length); i++) attack[i] > defend[i] ? d-- : a--;
   }
@@ -276,13 +314,15 @@ function battle(g, a, d, most) {
 
 /** An attack: the battle is rolled three times and the middle result counts, for everyone. */
 export function blitz(g, from, to) {
-  need(g.phase === 'attack' && !g.move, 'Not attacking now');
+  need(g.phase === 'attack' && (isStrategy(g) ? g.orders > 0 : !g.move), 'Not attacking now');
   need(g.owner[from] === g.turn && g.armies[from] > 1, 'Need 2 or more armies to attack');
   need(NEIGHBOURS[from].includes(to) && g.owner[to] !== g.turn, 'Cannot attack there');
   g.placed = [];
   g.trail = null;
+  if (isStrategy(g)) { g.orders--; g.move = null; }
   const [a, d] = [g.armies[from], g.armies[to]];
-  const end = [0, 1, 2].map(() => battle(g, a, d, isFresh(g, to) ? 1 : 2)).sort((x, y) => x.a - x.d - (y.a - y.d))[1];
+  const roll = diceFor(g, to);
+  const end = [0, 1, 2].map(() => battle(g, a, d, roll)).sort((x, y) => x.a - x.d - (y.a - y.d))[1];
   g.armies[from] = end.a;
   g.armies[to] = end.d;
   const result = { lostA: a - end.a, lostD: d - end.d, captured: false, eliminated: null };
@@ -321,7 +361,7 @@ export function occupy(g, n) {
   g.armies[to] = n;
   g.occupy = null;
   g.phase = 'attack';
-  if (g.mode === 'conquest') g.trail = { from, to };
+  if (isGround(g)) g.trail = { from, to };
 }
 
 /** Conquest: after a win, change how many armies stay behind, until the next battle. */
@@ -334,15 +374,22 @@ export function leave(g, n) {
   g.armies[to] = all - n;
 }
 
-/** Conquest: the one move a turn, through your own connected lands. Ends attacking; the amount can still change. */
+/** Conquest: the one move a turn, through your own connected lands. Ends attacking; the amount can still change.
+ * Strategy: any number, each for one order. */
 export function fortify(g, from, to, n) {
-  need(g.mode === 'conquest' && g.phase === 'attack', 'Not moving now');
-  need(!g.move || (g.move.from === from && g.move.to === to), 'One move a turn');
+  need(isGround(g) && g.phase === 'attack', 'Not moving now');
+  const same = g.move && g.move.from === from && g.move.to === to;
+  if (isStrategy(g) && !same) {
+    need(g.orders > 0, 'No orders left');
+    g.move = null; // the last one stands
+  }
+  need(!g.move || same, 'One move a turn');
   need(g.owner[from] === g.turn && connected(g, from).has(to), 'Not connected');
   const back = g.move?.n ?? 0;
   need(n >= 1 && n < g.armies[from] + back, 'One army must stay');
   g.armies[from] += back - n;
   g.armies[to] += n - back;
+  if (isStrategy(g) && !same) g.orders--;
   g.move = { from, to, n };
   g.trail = null;
 }
@@ -351,10 +398,11 @@ export function undoFortify(g) {
   g.armies[g.move.from] += g.move.n;
   g.armies[g.move.to] -= g.move.n;
   g.move = null;
+  if (isStrategy(g)) g.orders++;
 }
 
 function win(g) {
-  g.players[g.turn].score += crownsOf(g, g.turn).length;
+  if (!isGround(g)) g.players[g.turn].score += crownsOf(g, g.turn).length;
   g.phase = 'over';
   g.winner = g.turn;
 }
@@ -399,12 +447,16 @@ function nextPlayer(g) {
 
 /** Conquest: nobody marches by themselves. Whoever still holds enough lands as their turn begins wins. */
 function passOn(g) {
-  if (g.captured) g.players[g.turn].cards++;
+  if (isStrategy(g)) {
+    g.players[g.turn].saved = g.orders;
+    g.orders = ORDERS;
+  } else if (g.captured) g.players[g.turn].cards++;
   g.trail = g.move = null;
   nextPlayer(g);
   g.placed = [];
   g.traded = 0;
-  if (landsOf(g, g.turn).length >= landGoal(g)) {
+  if (isStrategy(g)) g.players[g.turn].score += points(g, g.turn);
+  if (isStrategy(g) ? g.players[g.turn].score >= g.scoreGoal : landsOf(g, g.turn).length >= landGoal(g)) {
     g.phase = 'over';
     g.winner = g.turn;
     return [];
@@ -412,14 +464,15 @@ function passOn(g) {
   g.fresh = g.fresh.filter((t) => g.owner[t] !== g.turn);
   g.phase = 'reinforce';
   g.pool = income(g, g.turn).total;
-  if (g.players[g.turn].cards >= 5) cashIn(g); // a full hand is cashed for you
+  if (isStrategy(g)) g.pool += g.players[g.turn].saved ?? 0;
+  else if (g.players[g.turn].cards >= 5) cashIn(g); // a full hand is cashed for you
   return [];
 }
 
 /** Ends the turn: march up, score crowns, take a card. Returns the marches: [{ path, n }]. */
 export function endTurn(g) {
   need(g.phase === 'attack', 'Place every army first');
-  if (g.mode === 'conquest') return passOn(g);
+  if (isGround(g)) return passOn(g);
   const moved = march(g);
   const me = g.players[g.turn];
   if (isClosing(g, g.turn)) {
@@ -465,18 +518,18 @@ for (let a = 1; a <= 3; a++)
  * left, plus d so that it starts at 0). A win leaves a margin of 2 or more.
  */
 const battles = new Map();
-function endings(a, d, most = 2) {
-  const key = (a * 1000 + d) * 3 + most;
+function endings(a, d, most = 2, sent = 3) {
+  const key = ((a * 1000 + d) * 3 + most) * 4 + sent;
   let out = battles.get(key);
   if (out) return out;
   out = new Float64Array(a + d + 1);
   if (a === 1 || d === 0) out[a] = 1; // margin a - d, plus d
   else {
-    const [A, D] = [Math.min(3, a - 1), Math.min(most, d)];
+    const [A, D] = [Math.min(sent, a - 1), Math.min(most, d)];
     const pairs = Math.min(A, D);
     for (let k = 0; k <= pairs; k++) {
       const lostD = pairs - k;
-      endings(a - k, d - lostD, most).forEach((p, i) => { out[i + lostD] += rollOdds[`${A}${D}`][k] * p; });
+      endings(a - k, d - lostD, most, sent).forEach((p, i) => { out[i + lostD] += rollOdds[`${A}${D}`][k] * p; });
     }
   }
   battles.set(key, out);
@@ -485,13 +538,13 @@ function endings(a, d, most = 2) {
 
 /** The same for the middle one of three battles. */
 const middles = new Map();
-function middle(a, d, most = 2) {
-  const key = (a * 1000 + d) * 3 + most;
+function middle(a, d, most = 2, sent = 3) {
+  const key = ((a * 1000 + d) * 3 + most) * 4 + sent;
   let out = middles.get(key);
   if (out) return out;
   const upTo = (s) => s * s * (3 - 2 * s); // chance that two of the three are this low
   let sum = 0;
-  out = endings(a, d, most).map((p) => {
+  out = endings(a, d, most, sent).map((p) => {
     const before = upTo(sum);
     sum = Math.min(1, sum + p);
     return upTo(sum) - before;
@@ -501,13 +554,16 @@ function middle(a, d, most = 2) {
 }
 
 /** Chance that `a` armies take this land from its owner right now. */
-export const chance = (g, a, to) => winChance(a, g.armies[to], isFresh(g, to) ? 1 : 2);
+export function chance(g, a, to, p = g.turn) {
+  const [sent, most] = diceFor(g, to, p);
+  return winChance(a, g.armies[to], most, sent);
+}
 
 const chances = new Map();
-/** Chance that an attack with `a` armies takes a land held by `d`, who roll at most `most` dice. */
-export function winChance(a, d, most = 2) {
-  const key = (a * 1000 + d) * 3 + most;
-  if (!chances.has(key)) chances.set(key, middle(a, d, most).reduce((n, p, i) => (i - d >= 2 ? n + p : n), 0));
+/** Chance that an attack with `a` armies takes a land held by `d`, who roll at most `most` dice against `sent`. */
+export function winChance(a, d, most = 2, sent = 3) {
+  const key = ((a * 1000 + d) * 3 + most) * 4 + sent;
+  if (!chances.has(key)) chances.set(key, middle(a, d, most, sent).reduce((n, p, i) => (i - d >= 2 ? n + p : n), 0));
   return chances.get(key);
 }
 
@@ -519,7 +575,8 @@ export function pathChance(g, path, extra = 0) {
     const next = new Map();
     for (const [a, p] of at) {
       if (a < 2) continue;
-      middle(a, d, isFresh(g, path[i]) ? 1 : 2).forEach((q, k) => {
+      const [sent, most] = diceFor(g, path[i]);
+      middle(a, d, most, sent).forEach((q, k) => {
         if (k - d < 2) return;
         const n = movers(g, path[i - 1], k - d);
         next.set(n, (next.get(n) ?? 0) + p * q);

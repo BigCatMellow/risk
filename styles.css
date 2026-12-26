@@ -95,7 +95,7 @@ body {
 .badge { transform-box: fill-box; transform-origin: center; }
 
 .badge .die { display: none; }
-.badge.fresh .die { display: block; }
+.badge.weak .die { display: block; }
 .die rect { fill: #fff; stroke: var(--ink); stroke-width: 1.2; }
 .die circle { fill: var(--ink); }
 .badge .odds, .badge.from .odds { fill: #fff; font-size: 11px; stroke: var(--ink); stroke-width: 3; paint-order: stroke; }

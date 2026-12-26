@@ -9,9 +9,9 @@ No build step. GitHub Pages works as is.
 
 `npm install && npm run build` packs everything into one file, `dist/risk.html`.
 
-## Two games
+## Three games
 
-Pick one at set-up. **Crowns** is the quick one; **Conquest** is the slow burn.
+Pick one at set-up. **Crowns** is quick, **Conquest** rewards bold sweeps you can still hold, **Strategy** rewards planning.
 
 ## Crowns
 
@@ -34,6 +34,14 @@ Pick one at set-up. **Crowns** is the quick one; **Conquest** is the slow burn.
 - Rivals are bold, steady or careful (see the menu).
 - Dice, middle of three, and continents work as in Crowns.
 
+## Strategy
+
+- **Score** as your turn *starts*: each continent where you have the most lands pays its number, double if you hold all of it. A tie pays nobody. First to 120, 160 or 200 wins.
+- **Three orders a turn**, each an attack or a move between joined lands. Each one saved brings an army next turn.
+- **Your dice come from position:** one for each of your lands touching the target, up to 3. The defender rolls 2, or 1 if none of their lands touch it (white die).
+- **Armies are scarce:** 1 for every 3 lands in your biggest joined group. Continents pay points, not armies. No cards.
+- Home regions, leaving armies behind and the rivals' tempers work as in Conquest.
+
 The game saves after every move and resumes when reopened.
 
 ## Code
@@ -44,12 +52,13 @@ The game saves after every move and resumes when reopened.
 | `src/engine.js` | Rules. Plain JSON state, no DOM |
 | `src/ai.js` | Computer players for Crowns, using the same moves as you |
 | `src/ai-conquest.js` | Computer players for Conquest |
+| `src/ai-strategy.js` | Computer players for Strategy |
 | `src/map-view.js` | Draws the map, reads taps |
 | `src/main.js` | Turn flow, side rail, menus |
 | `src/fresh.js` | Picks up new releases on phones that kept old files |
 | `src/map-data.js` | Generated shapes (`npm run build:map`) |
 
-`npm test` checks the rules. `npm run simulate` plays computer-only games to check balance and length; `npm run simulate -- 300 conquest` does it for Conquest.
+`npm test` checks the rules. `npm run simulate` plays computer-only games to check balance and length; `npm run simulate -- 300 conquest` or `strategy` does it for the others.
 
 Design decisions: [docs/DESIGN.md](docs/DESIGN.md).
 

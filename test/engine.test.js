@@ -298,3 +298,84 @@ test('conquest: computer games finish at every size and length', () => {
         }
       }
 });
+
+// --- Strategy -------------------------------------------------------------------
+
+const strategy = (mine, extra = {}) => conquest(mine, { mode: 'strategy', orders: E.ORDERS, scoreGoal: 160, ...extra });
+
+test('strategy: dice come from position', () => {
+  const g = strategy({ ukraine: 5 });
+  assert.ok(NEIGHBOURS[id('ural')].includes(id('ukraine')));
+  assert.deepEqual(E.diceFor(g, id('ural')), [1, 2]);
+  const [a, b, c] = NEIGHBOURS[id('ural')].filter((t) => t !== id('ukraine'));
+  g.owner[a] = 0;
+  assert.deepEqual(E.diceFor(g, id('ural')), [2, 2]);
+  g.owner[b] = g.owner[c] = 0;
+  assert.equal(E.diceFor(g, id('ural'))[0], 3); // never more than 3
+  for (const n of NEIGHBOURS[id('ural')]) g.owner[n] = 0;
+  assert.deepEqual(E.diceFor(g, id('ural')), [3, 1]); // cut off from friends
+  assert.ok(E.winChance(6, 5, 2, 3) > E.winChance(6, 5, 2, 2));
+  assert.ok(E.winChance(6, 5, 2, 2) > E.winChance(6, 5, 2, 1));
+});
+
+test('strategy: odds shown match the dice', () => {
+  let won = 0;
+  const games = 4000;
+  for (let seed = 0; seed < games; seed++) {
+    const g = strategy({ japan: 8 }, { phase: 'attack', seed: seed * 7919 });
+    g.armies[id('mongolia')] = 2;
+    if (E.blitz(g, id('japan'), id('mongolia')).captured) won++;
+  }
+  assert.ok(Math.abs(won / games - E.winChance(8, 2, 2, 1)) < 0.03);
+});
+
+test('strategy: three orders, attacks and moves alike, and saved ones pay', () => {
+  const g = strategy({ japan: 40, siam: 5, india: 1 }, { phase: 'attack' });
+  E.blitz(g, id('japan'), id('mongolia'));
+  if (g.phase === 'occupy') E.occupy(g, 1);
+  assert.equal(g.orders, 2);
+  E.fortify(g, id('siam'), id('india'), 3);
+  E.fortify(g, id('siam'), id('india'), 2); // changing the amount is free
+  assert.equal(g.orders, 1);
+  E.undoFortify(g);
+  assert.deepEqual([g.orders, g.armies[id('siam')]], [2, 5]);
+  E.endTurn(g);
+  assert.equal(g.orders, E.ORDERS);
+  Object.assign(g, { turn: 2, phase: 'attack', scoreGoal: 999 });
+  E.endTurn(g);
+  assert.deepEqual([g.turn, g.pool], [0, E.income(g, 0).total + 2]);
+  Object.assign(g, { phase: 'attack', orders: 0 });
+  assert.throws(() => E.blitz(g, id('siam'), id('china')), /Not attacking/);
+  assert.throws(() => E.fortify(g, id('siam'), id('india'), 1), /No orders/);
+});
+
+test('strategy: leading a continent scores, all of it scores double, a tie nothing', () => {
+  const g = strategy({ japan: 1 });
+  g.owner.fill(1);
+  const au = CONTINENT_LANDS.au;
+  g.owner[au[0]] = g.owner[au[1]] = 0;
+  assert.equal(E.points(g, 0), 0);
+  g.owner[au[2]] = 0;
+  assert.equal(E.points(g, 0), 2);
+  g.owner[au[3]] = 0;
+  assert.equal(E.points(g, 0), 4);
+  assert.deepEqual(E.income(g, 0).continents, []);
+  Object.assign(g, { turn: 2, phase: 'attack' });
+  g.players[0].score = 156;
+  assert.ok(E.isClaiming(g, 0));
+  E.endTurn(g);
+  assert.deepEqual([g.phase, g.winner, g.players[0].score], ['over', 0, 160]);
+});
+
+test('strategy: computer games finish at every size and length', () => {
+  for (let n = 2; n <= 6; n++)
+    for (const points of [120, 200])
+      for (const level of ['easy', 'normal']) {
+        const g = E.newGame({ mode: 'strategy', points, seed: n * points, players: Array.from({ length: n }, () => ({ level })) });
+        while (g.phase !== 'over') {
+          aiStep(g);
+          assert.ok(g.phase === 'occupy' || g.armies.every((a) => a >= 1));
+          assert.ok(g.orders >= 0 && g.round < 80);
+        }
+      }
+});

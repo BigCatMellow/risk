@@ -63,6 +63,21 @@ Simulated with 3 normal rivals, one of each temper, hold 28: about 12 rounds. Ov
 
 Tried and left out: cut-off armies starving and card values that grow all game (no gain in either), and rivals that weigh every risk (games never ended).
 
+## Strategy, the planning game
+
+James loved Conquest but felt it still rewarded aggression over strategy. Conquest stays; Strategy is a separate game.
+
+- **Why Conquest favours aggression:** one big army always rolls three dice, may attack without end, and every land taken helps. So Strategy changes those three things.
+- **Position beats size.** Attack dice come from how many of your lands touch the target. You surround first, then strike.
+- **Three orders.** An attack costs the move or the army you could have had instead.
+- **Points for leading continents,** counted when your turn comes back. Holding on pays every round; a raid that is thrown back pays nothing.
+- **Armies are scarce,** because continents pay points and not armies. Losses last.
+- Odds show under each target. A white die marks a land that defends with one die.
+
+Simulated, one seat trying each style against a bold, a steady and a careful rival, first to 160, 1,000 games each (par 25%): steady and careful won 22%, rushing 11%, never attacking 13%. The rest of the wins went to the rivals, who plan too. Median 15 rounds. Rushing is not punished against a single rival, nor against Easy rivals.
+
+Tried and left out: a falling number of lands to hold (sitting still won 30%), a growing bonus for long leads, three defence dice, and two armies per saved order (each made rushing no worse or the board too still).
+
 ## How these rules were chosen
 
 Four designers each played and reworked their own copy from a different idea, then two fresh judges played all four without notes. Both put Crowns first. See [playtest](playtest/README.md).
