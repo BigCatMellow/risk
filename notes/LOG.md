@@ -42,7 +42,7 @@ Times are play.mjs estimates (1.3 s a tap plus watching), so they leave out thin
 - *Liked:* taps halved and I never missed the removed steps. "End turn +2" with crowns on the button is the whole game in one label.
 
 ### Changed after play 3: fair dice, and warnings
-1. **Every battle is rolled three times and the middle result counts.** Plain dice, same for everyone, odds shown include it. Freak results fade: losing 7 v 5 without killing more than one goes from 1 in 26 to about 1 in 240 (200,000 trials); 8 v 3 fails 2% instead of 9%; near-even fights stay open (7 v 5: 64% to 70%).
+1. **Every battle is rolled three times and the middle result counts.** Plain dice, same for everyone, odds shown include it. Freak results fade: losing 7 v 5 without killing anyone goes from 1 in 26 to about 1 in 240 (200,000 trials); 8 v 3 fails 2% instead of 9%; near-even fights stay open (7 v 5: 64% to 70%).
    - *Thrown away:* "sure things are sure" (90% becomes certain). A cliff at 89% needs explaining. *Also thrown away:* drawing faces from a shuffled bag, because the odds shown would then be slightly untrue.
 2. **Warnings:** "Gold can win by taking one more crown", "Gold wins next turn! Take Japan or Madagascar", score lit up in the list. The winning move stays on screen 1.3 s before the result, which names it.
 3. Crown lands send all but 3 to the front. Rivals stop attacking out of their own crowns with nothing left to guard them.
