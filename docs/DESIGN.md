@@ -10,7 +10,7 @@ This game helps **one person on a phone** play **a full game of Risk in short si
 - Platform: phone in landscape first; desktop works.
 - Essential: who owns what, how many armies, whose turn, what I can tap.
 - Secondary: income breakdown, card count, odds.
-- Not in scope now: online play, factory or economy layer, sound.
+- Not in scope now: online play, factories, sound.
 
 | Tension | Choice |
 | --- | --- |
@@ -41,6 +41,11 @@ A flat board-game map: bold player colours on a deep sea, with chunky army token
 - **Close up**, choosing an attacker backs off just enough to show every target.
 - **Placing** the last army goes straight to attacking, with no confirm. Map and button taps pause for 450 ms so fast placing cannot spill into an attack. Undo stays available until the first battle. Five or more cards must still be traded first.
 - **Phase change** ignores taps for 350 ms, so a double tap on the shared button spot cannot skip a phase.
+- **Supply lines** (optional mode, off by default; classic rules are unchanged). They exist to remove taps, not add things to manage:
+  - The Move step becomes Supply. Tap a back land, then a front land, and the line stands until you change it. One line per starting land, so linking again reroutes. No army counts to choose.
+  - Lines run as you end your turn, so new lines act at once and a line cut by rivals can be retaken before the next run.
+  - The route is the shortest chain when set and does not reroute itself, so cutting one matters.
+  - Rivals play by the same rules, with two lines each at most to keep the map readable. Theirs are drawn thinner, so you can see what to cut.
 - **Tap an enemy first** and your strongest neighbour is picked as the attacker.
 - **Interrupted:** state saves after every move, mid-turn included.
 - Lands and buttons are keyboard operable with names; reduced motion is respected.
@@ -56,4 +61,6 @@ Bible rules used: VISUAL-001, COLOR-001, COLOR-002, INT-001, INT-002, INT-003, C
 
 ## Later
 
-The rules engine is separate from the screen and keeps plain JSON state, so an economy or factory layer could be added per land without redrawing the game.
+The rules engine is separate from the screen and keeps plain JSON state, so factories could be added per land without redrawing the game.
+
+Idea held back until supply lines have been played: lands cut off from your main territory earn no armies.

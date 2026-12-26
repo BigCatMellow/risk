@@ -169,3 +169,79 @@ test('computer games stay legal and finish; saves replay identically', () => {
     }
   }
 });
+
+// --- Supply lines ---
+const supplied = (mine) => board(mine, { phase: 'fortify', supply: true });
+const at = (g, ...lands) => lands.map((l) => g.armies[id(l)]);
+/** Bring play round to player 1's Supply step again without anything else happening. */
+const again = (g) => Object.assign(g, { turn: 0, phase: 'fortify' });
+const chain = { japan: 5, mongolia: 3, china: 4, india: 1 };
+
+test('supply: a line runs every turn, through your own lands only', () => {
+  const g = supplied({ ...chain, brazil: 3 });
+  assert.throws(() => E.setLine(g, id('japan'), id('brazil')), /not connected/);
+  assert.throws(() => E.fortify(g, id('japan'), id('china'), 1));
+  E.setLine(g, id('japan'), id('india'));
+  const moved = E.endTurn(g);
+  // Mongolia and China have enemies beside them, so they keep their garrisons.
+  assert.deepEqual(at(g, 'japan', 'mongolia', 'china', 'india'), [1, 3, 4, 5]);
+  assert.deepEqual(moved.map((m) => m.n), [4]);
+  g.armies[id('japan')] = 3;
+  E.endTurn(again(g));
+  assert.deepEqual(at(g, 'japan', 'india'), [1, 7]);
+});
+
+test('supply: armies wait at a break and go on once it is retaken', () => {
+  const g = supplied(chain);
+  E.setLine(g, id('japan'), id('india'));
+  g.owner[id('china')] = 1;
+  E.endTurn(g);
+  assert.deepEqual(at(g, 'japan', 'mongolia', 'india'), [1, 7, 1]);
+  g.owner[id('china')] = 0;
+  E.endTurn(again(g));
+  assert.deepEqual(at(g, 'japan', 'mongolia', 'china', 'india'), [1, 3, 4, 5]);
+});
+
+test('supply: stops with no enemy beside them send their armies too', () => {
+  const g = supplied({ japan: 1 });
+  g.owner.fill(0);
+  g.owner[id('argentina')] = 1;
+  g.armies.fill(3);
+  const line = E.setLine(g, id('venezuela'), id('brazil'));
+  assert.equal(line.path.length, 2);
+  E.setLine(g, id('japan'), id('venezuela')); // feeds the first line in the same turn
+  const before = total(g) - g.pool;
+  E.endTurn(g);
+  assert.equal(g.armies.reduce((a, b) => a + b), before);
+  assert.equal(g.armies[id('venezuela')], 1);
+  assert.ok(g.armies[id('brazil')] > 3 + 2 + 2);
+});
+
+test('supply: one line per start, no circles, and losing the start ends it', () => {
+  const g = supplied(chain);
+  E.setLine(g, id('japan'), id('china'));
+  E.setLine(g, id('japan'), id('india'));
+  assert.equal(g.lines.length, 1);
+  E.setLine(g, id('india'), id('japan'));
+  assert.deepEqual(g.lines.map((l) => l.path[0]), [id('india')]);
+  E.setLine(g, id('japan'), id('china'));
+  Object.assign(g, { turn: 1, phase: 'attack' });
+  g.armies[id('kamchatka')] = 500;
+  E.blitz(g, id('kamchatka'), id('japan'));
+  assert.deepEqual(g.lines.map((l) => l.path[0]), [id('india')]);
+  assert.ok(E.isCut(g, g.lines[0]));
+});
+
+test('supply: computer games finish with every line and army legal', () => {
+  for (let s = 0; s < 40; s++) {
+    const g = E.newGame({ players: Array.from({ length: 2 + (s % 5) }, () => ({ level: s % 3 ? 'normal' : 'easy' })), goal: 28, seed: s, supply: true });
+    while (g.phase !== 'over' && g.round < 300) {
+      const [turn, sum] = [g.turn, total(g)];
+      const s = aiStep(g);
+      if (s.type === 'fortify') assert.equal(total(g) - g.pool, sum);
+      assert.ok(g.armies.every((n, t) => n >= 1 || g.occupy?.to === t), `turn ${turn}`);
+      for (const l of g.lines) assert.equal(g.owner[l.path[0]], l.p);
+    }
+    assert.equal(g.phase, 'over');
+  }
+});

@@ -35,6 +35,7 @@ function prize(g, p, to, target) {
   const foeArmies = foeLands.reduce((n, t) => n + g.armies[t], 0);
   if (foeLands.length <= 3 && foeArmies <= 12) v += 4 + g.players[foe].cards.length * 2;
   if (!g.captured) v += 2;
+  if (E.linesOf(g, foe).some((l) => l.path.includes(to))) v += 1; // cut their supply
   if (g.goal - E.landsOf(g, p).length <= 3) v += 4;
   return v;
 }
@@ -115,8 +116,29 @@ function occupy(g, p) {
   return { type: 'occupy', from, to, n };
 }
 
+const MAX_LINES = 2; // keeps the map readable
+
+function supply(g, p) {
+  const spare = (t) => (isBorder(g, t) ? 0 : g.armies[t] - 1);
+  for (const l of E.linesOf(g, p)) {
+    if (E.isCut(g, l) || isBorder(g, l.path[0]) || !isBorder(g, l.path.at(-1)) || !l.path.some(spare)) E.dropLine(g, l.path[0]);
+  }
+  while (E.linesOf(g, p).length < MAX_LINES) {
+    const served = new Set(E.linesOf(g, p).flatMap((l) => l.path));
+    const from = E.landsOf(g, p).filter((t) => spare(t) && !served.has(t)).sort((a, b) => spare(b) - spare(a))[0];
+    if (from === undefined) break;
+    const front = [...E.connected(g, from)].filter((t) => isBorder(g, t));
+    if (!front.length) break;
+    const need = (t) => threat(g, t) - g.armies[t];
+    E.setLine(g, from, front.reduce((a, b) => (need(b) > need(a) ? b : a)));
+  }
+  const top = E.endTurn(g).sort((a, b) => b.n - a.n)[0];
+  return top ? { type: 'fortify', from: top.path[0], to: top.path.at(-1), n: top.n } : { type: 'end' };
+}
+
 function fortify(g) {
   const p = g.turn;
+  if (g.supply) return supply(g, p);
   let best = null;
   for (const from of E.landsOf(g, p)) {
     if (g.armies[from] < 2 || isBorder(g, from)) continue;

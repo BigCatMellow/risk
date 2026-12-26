@@ -60,6 +60,7 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
   }
   const edgeLayer = node('g', {}, svg);
   const edges = SHAPES.map((s) => node('path', { class: 'edge', d: s.d }, edgeLayer));
+  const supplyLayer = node('g', {}, svg);
   const arrowLayer = node('g', {}, svg);
   const badgeLayer = node('g', {}, svg);
   const badges = SHAPES.map((s) => {
@@ -133,10 +134,63 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     if (wraps) draw(q.x < 0 ? VIEW.w : -VIEW.w);
   }
 
-  function loss(t, n) {
+  /** Straight pieces from one land to the next; two when it runs off the map's side. */
+  function legs(a, b) {
+    const [p, q] = [SHAPES[a], SHAPES[b]];
+    if (Math.abs(p.x - q.x) <= VIEW.w / 2) return [[p.x, p.y, q.x, q.y]];
+    const [out, back] = p.x < q.x ? [0, VIEW.w] : [VIEW.w, 0];
+    return [[p.x, p.y, out, p.y], [back, q.y, q.x, q.y]];
+  }
+
+  /** Supply lines: [{ path, owner, mine, lost: Set of lands on it that fell }]. */
+  let drawn = '';
+  function supply(lines) {
+    const key = JSON.stringify(lines.map((l) => [l.path, l.owner, [...l.lost]]));
+    if (key === drawn) return; // leave the moving dashes alone
+    drawn = key;
+    supplyLayer.replaceChildren();
+    for (const { path, owner, mine, lost } of lines) {
+      const g = node('g', { class: `supply${mine ? ' mine' : ''}`, style: `--c:var(--p${owner})` }, supplyLayer);
+      let crossed = false;
+      for (let i = 1; i < path.length; i++) {
+        const cut = lost.has(path[i - 1]) || lost.has(path[i]) ? ' cut' : '';
+        for (const [x1, y1, x2, y2] of legs(path[i - 1], path[i])) {
+          const d = `M${x1} ${y1}L${x2} ${y2}`;
+          node('path', { class: 'pipe' + cut, d }, g);
+          if (!cut) node('path', { class: 'flow', d }, g);
+          else if (!crossed) {
+            crossed = true; // one mark, where the line first breaks
+            node('path', { class: 'break', d: 'M-4-4 4 4M4-4-4 4', transform: `translate(${(x1 + x2) / 2} ${(y1 + y2) / 2})` }, g);
+          }
+        }
+      }
+      // The arrow head sits just short of the last land's token.
+      const [x1, y1, x2, y2] = legs(path.at(-2), path.at(-1)).at(-1);
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      const back = Math.min(16, len / 2);
+      const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+      node('path', { class: 'supply-head', d: 'M6 0-4-5.5V5.5Z', transform: `translate(${x2 - ((x2 - x1) / len) * back} ${y2 - ((y2 - y1) / len) * back}) rotate(${angle})` }, g);
+    }
+  }
+
+  /** Armies running along a line: [{ path, n }]. */
+  function convoy(moves, ms) {
+    for (const { path, n } of moves) {
+      gain(path.at(-1), n);
+      if (calm.matches) continue;
+      const stops = path.slice(1).flatMap((t, i) => legs(path[i], t));
+      const at = (x, y, offset) => ({ transform: `translate(${x}px, ${y}px)`, offset });
+      const dot = node('circle', { class: 'convoy', r: 5 }, fxLayer);
+      dot.animate(stops.flatMap(([x1, y1, x2, y2], i) => [at(x1, y1, i / stops.length), at(x2, y2, (i + 1) / stops.length)]), ms).onfinish = () => dot.remove();
+    }
+  }
+
+  const loss = (t, n) => float(t, n, '−');
+  const gain = (t, n) => float(t, n, '+');
+  function float(t, n, sign) {
     if (!n) return;
     const el = node('text', { class: 'loss', x: SHAPES[t].x, y: SHAPES[t].y - 16 }, fxLayer);
-    el.textContent = `−${n}`;
+    el.textContent = sign + n;
     setTimeout(() => el.remove(), 1000);
   }
 
@@ -336,5 +390,5 @@ export function createMap(svg, { onPress, onHold, onZoom }) {
     if (t !== undefined) edges[t].classList.remove('key');
   });
 
-  return { render, arrow, loss, reveal, zoomTo, wholeMap, isZoomed: () => zoomed };
+  return { render, arrow, supply, convoy, loss, reveal, zoomTo, wholeMap, isZoomed: () => zoomed };
 }
